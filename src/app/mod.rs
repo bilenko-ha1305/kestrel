@@ -1,0 +1,850 @@
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::mpsc;
+
+use eframe::egui::{
+    self, Align, Align2, Color32, CornerRadius, FontFamily, FontId, Id, Key, Layout, Margin, Modifiers, Rect, Response,
+    RichText, Sense, Stroke, StrokeKind, TextStyle, Vec2, pos2, vec2,
+};
+use egui_phosphor::regular as icon;
+
+use crate::api;
+use crate::claude::{self, Ev};
+use crate::profiles::{self, Account, Profile, Provider, Store};
+use crate::git::{self, Branch, Commit, DiffSource, FileChange};
+use crate::graph::{self, Row};
+
+mod theme;
+mod sidebar;
+mod dialogs;
+mod toolbar;
+mod chat;
+mod graph_view;
+mod detail;
+mod widgets;
+
+use theme::*;
+use sidebar::*;
+use graph_view::*;
+use detail::*;
+use widgets::*;
+
+// ---------- state ----------
+
+enum Item {
+    User(String),
+    Assistant(String),
+    Tool { id: String, name: String, summary: String, result: Option<(String, bool)> },
+    Info(String),
+    Error(String),
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    Add,
+    Del,
+    Ctx,
+    Hunk,
+    Meta,
+}
+
+struct DiffLine {
+    kind: Kind,
+    old: Option<u32>,
+    new: Option<u32>,
+    text: String,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Tab {
+    Commit,  // working copy: stage, commit
+    Changes, // a selected commit
+}
+
+struct ChatSave {
+    items: Vec<Item>,
+    session: Option<String>,
+    cost: f64,
+}
+
+#[derive(Default)]
+struct Draft {
+    host: String,
+    user: String,
+    token: String,
+    error: Option<String>,
+}
+
+/// Who Claude is signed in as (None = signed out).
+type AuthResult = Result<Option<String>, String>;
+
+struct ProfilesDlg {
+    sel: usize,
+    drafts: BTreeMap<Provider, Draft>,
+    verifying: Option<(Provider, mpsc::Receiver<Result<String, String>>)>,
+    confirm_delete: bool,
+    /// Claude sign-in status: (profile id + config folder it is for, result).
+    auth: Option<(String, AuthResult)>,
+    auth_rx: Option<(String, mpsc::Receiver<AuthResult>)>,
+    /// Active profile's Claude folder when the dialog opened.
+    active_dir: Option<String>,
+}
+
+struct CloneDlg {
+    url: String,
+    parent: PathBuf,
+    filter: String,
+    repos: Vec<api::RemoteRepo>,
+    errors: Vec<String>,
+    loading: Option<mpsc::Receiver<(Vec<api::RemoteRepo>, Vec<String>)>>,
+    cloning: Option<mpsc::Receiver<Result<PathBuf, String>>>,
+    error: Option<String>,
+}
+
+enum Dialog {
+    Profiles(ProfilesDlg),
+    Clone(CloneDlg),
+}
+
+enum Act {
+    Open,
+    OpenClone,
+    SwitchRepo(String),
+    CloseRepo(String),
+    SwitchProfile(String),
+    NewProfile,
+    ManageProfiles,
+    OpenPath(PathBuf),
+    Git(Vec<String>),
+    GitBg(&'static str, Vec<String>),
+    Commit,
+    Select(usize),
+    SelectRef(String),
+    /// Jump to a commit by hash; the label is what to highlight in the sidebar.
+    SelectHash(String, String),
+    SelectWorking,
+    SetTab(Tab),
+    Diff(DiffSource),
+    Copy(String),
+    Ask(String),
+    Send,
+    Stop,
+    NewChat,
+    GenMsg,
+    ToggleFolder(String),
+    ToggleSidebar,
+    ToggleChat,
+}
+
+fn git_act(args: &[&str]) -> Act {
+    Act::Git(args.iter().map(|s| s.to_string()).collect())
+}
+
+pub struct App {
+    repo: Option<PathBuf>,
+    branch: String,
+    ahead_behind: Option<(u32, u32)>,
+    commits: Vec<Commit>,
+    rows: Vec<Row>,
+    lanes: usize,
+    branches: Vec<Branch>,
+    tags: Vec<String>,
+    stashes: Vec<Commit>,
+    /// Sidebar item last jumped to (branch, tag or stash name), kept highlighted.
+    selected_ref: Option<String>,
+    /// Row briefly highlighted after a jump: (commit index, start time).
+    flash: Option<(usize, f64)>,
+    worktrees: Vec<(String, String)>,
+    staged: Vec<FileChange>,
+    unstaged: Vec<FileChange>,
+    selected: Option<usize>,
+    tab: Tab,
+    commit_body: String,
+    commit_files: Vec<(char, String)>,
+    diff_source: Option<DiffSource>,
+    diff: Vec<DiffLine>,
+    diff_width: usize,
+    commit_msg: String,
+    new_branch: String,
+    filter: String,
+    collapsed: HashSet<String>,
+    sidebar_open: bool,
+    chat_open: bool,
+    scroll_to: Option<usize>,
+    status: Option<(String, bool, f64)>,
+    now: f64,
+    bg_job: Option<(&'static str, mpsc::Receiver<Result<String, String>>)>,
+    // chat
+    chat: Vec<Item>,
+    input: String,
+    session: Option<String>,
+    model: &'static str,
+    mode: &'static str,
+    running: Option<claude::Running>,
+    stopping: bool,
+    cost: f64,
+    gen_msg: Option<(claude::Running, String)>,
+    // profiles
+    store: Store,
+    tokens: BTreeMap<Provider, String>,
+    /// Parked chats per (profile, repo): sessions live in the profile's Claude config folder.
+    chats: HashMap<(String, PathBuf), ChatSave>,
+    dialog: Option<Dialog>,
+}
+
+impl App {
+    pub fn new(cc: &eframe::CreationContext) -> Self {
+        setup_fonts(&cc.egui_ctx);
+        setup_style(&cc.egui_ctx);
+        let mut app = App {
+            repo: None,
+            branch: String::new(),
+            ahead_behind: None,
+            commits: vec![],
+            rows: vec![],
+            lanes: 1,
+            branches: vec![],
+            tags: vec![],
+            stashes: vec![],
+            selected_ref: None,
+            flash: None,
+            worktrees: vec![],
+            staged: vec![],
+            unstaged: vec![],
+            selected: None,
+            tab: Tab::Changes,
+            commit_body: String::new(),
+            commit_files: vec![],
+            diff_source: None,
+            diff: vec![],
+            diff_width: 0,
+            commit_msg: String::new(),
+            new_branch: String::new(),
+            filter: String::new(),
+            collapsed: HashSet::new(),
+            sidebar_open: true,
+            chat_open: true,
+            scroll_to: None,
+            status: None,
+            now: 0.0,
+            bg_job: None,
+            chat: vec![],
+            input: String::new(),
+            session: None,
+            model: "",
+            mode: "acceptEdits",
+            running: None,
+            stopping: false,
+            cost: 0.0,
+            gen_msg: None,
+            store: Store::default(),
+            tokens: BTreeMap::new(),
+            chats: HashMap::new(),
+            dialog: None,
+        };
+        let mut store: Store = cc
+            .storage
+            .and_then(|s| s.get_string("profiles"))
+            .and_then(|j| serde_json::from_str(&j).ok())
+            .unwrap_or_default();
+        if store.profiles.is_empty() {
+            // First run (or upgrade from the single-repo version).
+            let mut p = Profile::new("Personal");
+            if let Some(r) = cc.storage.and_then(|s| s.get_string("repo")) {
+                p.repos.push(r.clone());
+                p.active_repo = Some(r);
+            }
+            store.profiles.push(p);
+        }
+        if !store.profiles.iter().any(|p| p.id == store.active) {
+            store.active = store.profiles[0].id.clone();
+        }
+        let active = store.active.clone();
+        app.store = store;
+        app.activate_profile(&active);
+        if let Some(arg) = std::env::args().nth(1) {
+            app.open(Path::new(&arg));
+        }
+        app
+    }
+
+    // ---------- profiles ----------
+
+    fn active_idx(&self) -> usize {
+        self.store.profiles.iter().position(|p| p.id == self.store.active).unwrap_or(0)
+    }
+    fn profile(&self) -> &Profile {
+        &self.store.profiles[self.active_idx()]
+    }
+    fn profile_mut(&mut self) -> &mut Profile {
+        let i = self.active_idx();
+        &mut self.store.profiles[i]
+    }
+
+    /// Loads the active profile's tokens and points every git call at its identity and credentials.
+    fn apply_profile_env(&mut self) {
+        let p = self.profile().clone();
+        self.tokens = p.accounts.keys().filter_map(|&pr| profiles::token(&p.id, pr).map(|t| (pr, t))).collect();
+        git::set_profile_env(p.git_env(&self.tokens));
+    }
+
+    fn activate_profile(&mut self, id: &str) {
+        self.stash_chat();
+        self.close_repo_state();
+        self.store.active = id.to_string();
+        self.apply_profile_env();
+        let c = &self.profile().claude;
+        (self.model, self.mode) = (pick(&MODELS, &c.model), pick(&MODES, &c.mode));
+        let p = self.profile();
+        if let Some(r) = p.active_repo.clone().or_else(|| p.repos.first().cloned()) {
+            self.open(Path::new(&r));
+        }
+    }
+
+    fn close_repo_state(&mut self) {
+        self.repo = None;
+        self.branch.clear();
+        self.ahead_behind = None;
+        self.commits.clear();
+        self.rows.clear();
+        self.branches.clear();
+        self.tags.clear();
+        self.stashes.clear();
+        self.selected_ref = None;
+        self.worktrees.clear();
+        self.staged.clear();
+        self.unstaged.clear();
+        self.selected = None;
+        self.commit_body.clear();
+        self.commit_files.clear();
+        self.diff_source = None;
+        self.diff.clear();
+        self.filter.clear();
+    }
+
+    /// Parks the current repo's chat so it comes back when the repo is reopened.
+    fn stash_chat(&mut self) {
+        if let Some(r) = self.running.take() {
+            r.stop();
+            self.chat.push(Item::Info("Stopped (switched repository).".into()));
+        }
+        if let Some(repo) = self.repo.clone() {
+            let save = ChatSave { items: std::mem::take(&mut self.chat), session: self.session.take(), cost: self.cost };
+            self.chats.insert((self.store.active.clone(), repo), save);
+        }
+        self.chat.clear();
+        self.session = None;
+        self.cost = 0.0;
+    }
+
+    fn open_clone_dialog(&mut self, ctx: &egui::Context) {
+        let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/"));
+        let parent = ["Developer", "Projects", "Code"].iter().map(|d| home.join(d)).find(|d| d.is_dir()).unwrap_or(home);
+        let p = self.profile();
+        let creds: Vec<api::Creds> = p
+            .accounts
+            .iter()
+            .filter_map(|(&pr, a)| {
+                let token = self.tokens.get(&pr)?.clone();
+                Some(api::Creds { provider: pr, host: a.host.clone(), user: a.auth_user.clone(), token })
+            })
+            .collect();
+        let loading = (!creds.is_empty()).then(|| {
+            let (tx, rx) = mpsc::channel();
+            let ctx = ctx.clone();
+            std::thread::spawn(move || {
+                let (mut repos, mut errors) = (vec![], vec![]);
+                for c in &creds {
+                    match api::list_repos(c) {
+                        Ok(r) => repos.extend(r),
+                        Err(e) => errors.push(format!("{}: {e}", c.provider.label())),
+                    }
+                }
+                let _ = tx.send((repos, errors));
+                ctx.request_repaint();
+            });
+            rx
+        });
+        self.dialog = Some(Dialog::Clone(CloneDlg {
+            url: String::new(),
+            parent,
+            filter: String::new(),
+            repos: vec![],
+            errors: vec![],
+            loading,
+            cloning: None,
+            error: None,
+        }));
+    }
+
+    fn ok(&mut self, msg: impl Into<String>) {
+        self.status = Some((msg.into(), false, self.now));
+    }
+    fn err(&mut self, msg: impl Into<String>) {
+        self.status = Some((msg.into(), true, self.now));
+    }
+
+    fn changes_count(&self) -> usize {
+        let mut paths: HashSet<&str> = self.staged.iter().map(|f| f.path.as_str()).collect();
+        paths.extend(self.unstaged.iter().map(|f| f.path.as_str()));
+        paths.len()
+    }
+
+    fn open(&mut self, path: &Path) {
+        match git::toplevel(path) {
+            Ok(root) => {
+                if self.repo.as_ref() != Some(&root) {
+                    self.stash_chat();
+                    if let Some(c) = self.chats.remove(&(self.store.active.clone(), root.clone())) {
+                        (self.chat, self.session, self.cost) = (c.items, c.session, c.cost);
+                    }
+                }
+                self.close_repo_state();
+                self.repo = Some(root.clone());
+                let s = root.display().to_string();
+                let p = self.profile_mut();
+                if !p.repos.contains(&s) {
+                    p.repos.push(s.clone());
+                }
+                p.active_repo = Some(s);
+                self.refresh();
+                if self.changes_count() > 0 {
+                    self.select_working();
+                } else if !self.commits.is_empty() {
+                    self.select_commit(0);
+                }
+            }
+            Err(_) => self.err(format!("{} is not a git repository", path.display())),
+        }
+    }
+
+    fn refresh(&mut self) {
+        let Some(repo) = self.repo.clone() else { return };
+        let sel_hash = self.selected.and_then(|i| self.commits.get(i)).map(|c| c.hash.clone());
+
+        let branch = git::run(&repo, &["branch", "--show-current"]).unwrap_or_default();
+        self.branch = if branch.trim().is_empty() { "detached HEAD".into() } else { branch.trim().into() };
+        self.ahead_behind = git::ahead_behind(&repo);
+        self.branches = git::branches(&repo).unwrap_or_default();
+        self.tags = git::tags(&repo);
+        self.stashes = git::stashes(&repo);
+        self.worktrees = git::worktrees(&repo);
+        match git::status(&repo) {
+            Ok((s, u)) => (self.staged, self.unstaged) = (s, u),
+            Err(e) => self.err(e),
+        }
+        match git::log(&repo, LOG_LIMIT) {
+            Ok(mut c) => {
+                git::insert_stashes(&mut c, &self.stashes);
+                self.commits = c;
+            }
+            Err(e) => {
+                self.commits.clear();
+                self.err(e);
+            }
+        }
+        (self.rows, self.lanes) = graph::build(&self.commits);
+
+        self.selected = sel_hash.and_then(|h| self.commits.iter().position(|c| c.hash == h));
+        if self.selected.is_none() {
+            self.commit_files.clear();
+            self.commit_body.clear();
+        }
+        // Working-copy diffs go stale when files change; commit diffs don't.
+        if let Some(src) = self.diff_source.clone() {
+            if !matches!(src, DiffSource::Commit { .. }) {
+                self.load_diff(src);
+            }
+        }
+    }
+
+    fn load_diff(&mut self, src: DiffSource) {
+        let Some(repo) = &self.repo else { return };
+        match git::diff(repo, &src) {
+            Ok(text) => {
+                self.diff = parse_diff(&text);
+                self.diff_width = self.diff.iter().map(|l| l.text.chars().count()).max().unwrap_or(0);
+            }
+            Err(e) => {
+                self.diff.clear();
+                self.err(e);
+            }
+        }
+        self.diff_source = Some(src);
+    }
+
+    fn select_commit(&mut self, i: usize) {
+        let Some(repo) = self.repo.clone() else { return };
+        let hash = self.commits[i].hash.clone();
+        self.selected = Some(i);
+        self.tab = Tab::Changes;
+        self.commit_body = git::run(&repo, &["show", "-s", "--format=%B", &hash]).unwrap_or_default();
+        self.commit_files = git::commit_files(&repo, &hash).unwrap_or_default();
+        match self.commit_files.first() {
+            Some((_, p)) => {
+                let p = p.clone();
+                self.load_diff(DiffSource::Commit { hash, path: p });
+            }
+            None => {
+                self.diff.clear();
+                self.diff_source = None;
+            }
+        }
+    }
+
+    /// Select a commit from the sidebar: show its changes, scroll it to the middle, flash it.
+    fn jump_to(&mut self, hit: Option<usize>, label: String) {
+        match hit {
+            Some(i) => {
+                self.filter.clear();
+                self.select_commit(i);
+                self.scroll_to = Some(i);
+                self.flash = Some((i, self.now));
+                self.selected_ref = Some(label);
+            }
+            None => self.err(format!("{label} is older than the {LOG_LIMIT} loaded commits")),
+        }
+    }
+
+    fn select_working(&mut self) {
+        self.tab = Tab::Commit;
+        let first = self
+            .unstaged
+            .first()
+            .map(|f| DiffSource::Unstaged { path: f.path.clone(), untracked: f.code == '?' })
+            .or_else(|| self.staged.first().map(|f| DiffSource::Staged(f.path.clone())));
+        match first {
+            Some(src) => self.load_diff(src),
+            None => {
+                self.diff.clear();
+                self.diff_source = None;
+            }
+        }
+    }
+
+    fn run_git(&mut self, args: &[String]) -> bool {
+        let Some(repo) = self.repo.clone() else { return false };
+        let argv: Vec<&str> = args.iter().map(String::as_str).collect();
+        let ok = match git::run(&repo, &argv) {
+            Ok(out) => {
+                let first = out.lines().next().unwrap_or("").to_string();
+                self.ok(if first.is_empty() { format!("git {}", args.join(" ")) } else { first });
+                true
+            }
+            Err(e) => {
+                self.err(e);
+                false
+            }
+        };
+        self.refresh();
+        ok
+    }
+
+    fn run_git_bg(&mut self, label: &'static str, args: Vec<String>, ctx: &egui::Context) {
+        let Some(repo) = self.repo.clone() else { return };
+        let (tx, rx) = mpsc::channel();
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let argv: Vec<&str> = args.iter().map(String::as_str).collect();
+            let _ = tx.send(git::run(&repo, &argv));
+            ctx.request_repaint();
+        });
+        self.bg_job = Some((label, rx));
+    }
+
+    fn new_chat(&mut self) {
+        if let Some(r) = &self.running {
+            r.stop();
+        }
+        self.running = None;
+        self.chat.clear();
+        self.session = None;
+        self.cost = 0.0;
+    }
+
+    fn send(&mut self, ctx: &egui::Context) {
+        let prompt = self.input.trim().to_string();
+        if prompt.is_empty() || self.running.is_some() {
+            return;
+        }
+        self.chat_open = true;
+        let Some(repo) = self.repo.clone() else {
+            self.chat.push(Item::Error("Open a repository first.".into()));
+            return;
+        };
+        self.chat.push(Item::User(prompt.clone()));
+        self.input.clear();
+        let ctx = ctx.clone();
+        let opts = claude::Opts {
+            cwd: &repo,
+            prompt: &prompt,
+            session: self.session.as_deref(),
+            model: self.model,
+            mode: self.mode,
+            ephemeral: false,
+            env: self.profile().claude_env(),
+        };
+        match claude::start(opts, move || ctx.request_repaint()) {
+            Ok(r) => {
+                self.running = Some(r);
+                self.stopping = false;
+            }
+            Err(e) => self.chat.push(Item::Error(e)),
+        }
+    }
+
+    fn gen_commit_msg(&mut self, ctx: &egui::Context) {
+        let Some(repo) = self.repo.clone() else { return };
+        let diff = git::run(&repo, &["diff", "--cached", "--no-color"]).unwrap_or_default();
+        if diff.trim().is_empty() {
+            self.err("Stage some changes first");
+            return;
+        }
+        let mut end = diff.len().min(60_000);
+        while !diff.is_char_boundary(end) {
+            end -= 1;
+        }
+        let prompt = format!(
+            "Write a git commit message for the staged diff below. Subject line under 72 characters in the imperative mood, \
+             then a blank line and a short body only if the change needs explaining. Output only the message, no code fences.\n\n{}",
+            &diff[..end]
+        );
+        let ctx = ctx.clone();
+        let opts = claude::Opts { cwd: &repo, prompt: &prompt, session: None, model: "haiku", mode: "plan", ephemeral: true, env: self.profile().claude_env() };
+        match claude::start(opts, move || ctx.request_repaint()) {
+            Ok(r) => self.gen_msg = Some((r, String::new())),
+            Err(e) => self.err(e),
+        }
+    }
+
+    fn poll(&mut self) {
+        if let Some((label, rx)) = &self.bg_job {
+            if let Ok(res) = rx.try_recv() {
+                let label = *label;
+                self.bg_job = None;
+                match res {
+                    Ok(_) => self.ok(format!("{label} finished")),
+                    Err(e) => self.err(format!("{label} failed: {e}")),
+                }
+                self.refresh();
+            }
+        }
+
+        let evs: Vec<Ev> = self.running.as_ref().map(|r| r.rx.try_iter().collect()).unwrap_or_default();
+        for ev in evs {
+            match ev {
+                Ev::Session(s) => self.session = Some(s),
+                Ev::Text(t) => match self.chat.last_mut() {
+                    Some(Item::Assistant(s)) => s.push_str(&t),
+                    _ => self.chat.push(Item::Assistant(t)),
+                },
+                Ev::ToolUse { id, name, summary } => self.chat.push(Item::Tool { id, name, summary, result: None }),
+                Ev::ToolResult { id, text, is_error } => {
+                    for item in self.chat.iter_mut().rev() {
+                        if let Item::Tool { id: tid, result, .. } = item {
+                            if *tid == id {
+                                *result = Some((text, is_error));
+                                break;
+                            }
+                        }
+                    }
+                }
+                Ev::Done { cost, error } => {
+                    self.running = None;
+                    self.cost += cost.unwrap_or(0.0);
+                    if self.stopping {
+                        self.chat.push(Item::Info("Stopped.".into()));
+                    } else if let Some(e) = error {
+                        self.chat.push(Item::Error(e));
+                    }
+                    self.refresh(); // Claude may have edited files or committed
+                }
+            }
+        }
+
+        let evs: Vec<Ev> = self.gen_msg.as_ref().map(|(r, _)| r.rx.try_iter().collect()).unwrap_or_default();
+        for ev in evs {
+            match ev {
+                Ev::Text(t) => {
+                    if let Some((_, buf)) = &mut self.gen_msg {
+                        buf.push_str(&t);
+                    }
+                }
+                Ev::Done { error, .. } => {
+                    if let Some((_, buf)) = self.gen_msg.take() {
+                        match error {
+                            Some(e) => self.err(e),
+                            None => self.commit_msg = buf.trim().to_string(),
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn apply(&mut self, act: Act, ctx: &egui::Context) {
+        match act {
+            Act::Open => {
+                if let Some(p) = rfd::FileDialog::new().set_title("Open repository").pick_folder() {
+                    self.open(&p);
+                }
+            }
+            Act::OpenPath(p) => self.open(&p),
+            Act::OpenClone => self.open_clone_dialog(ctx),
+            Act::SwitchRepo(r) => self.open(Path::new(&r)),
+            Act::CloseRepo(r) => {
+                let p = self.profile_mut();
+                p.repos.retain(|x| x != &r);
+                if p.active_repo.as_deref() == Some(r.as_str()) {
+                    p.active_repo = None;
+                }
+                self.chats.remove(&(self.store.active.clone(), PathBuf::from(&r)));
+                if self.repo.as_ref().map(|x| x.display().to_string()) == Some(r) {
+                    if let Some(run) = self.running.take() {
+                        run.stop();
+                    }
+                    self.close_repo_state(); // repo is None now, so open() won't park this chat
+                    self.chat.clear();
+                    self.session = None;
+                    self.cost = 0.0;
+                    if let Some(next) = self.profile().repos.first().cloned() {
+                        self.open(Path::new(&next));
+                    }
+                }
+            }
+            Act::SwitchProfile(id) => {
+                self.activate_profile(&id);
+                let name = self.profile().name.clone();
+                self.ok(format!("Switched to {name}"));
+            }
+            Act::NewProfile => {
+                self.store.profiles.push(Profile::new("New profile"));
+                let sel = self.store.profiles.len() - 1;
+                self.dialog = Some(Dialog::Profiles(ProfilesDlg { sel, drafts: BTreeMap::new(), verifying: None, confirm_delete: false, auth: None, auth_rx: None, active_dir: self.profile().claude.config_path() }));
+            }
+            Act::ManageProfiles => {
+                let sel = self.active_idx();
+                self.dialog = Some(Dialog::Profiles(ProfilesDlg { sel, drafts: BTreeMap::new(), verifying: None, confirm_delete: false, auth: None, auth_rx: None, active_dir: self.profile().claude.config_path() }));
+            }
+            Act::Git(args) => {
+                self.run_git(&args);
+            }
+            Act::GitBg(label, args) => self.run_git_bg(label, args, ctx),
+            Act::Commit => {
+                let msg = self.commit_msg.trim().to_string();
+                if self.run_git(&["commit".into(), "-m".into(), msg]) {
+                    self.commit_msg.clear();
+                    if self.changes_count() == 0 && !self.commits.is_empty() {
+                        self.select_commit(0);
+                    }
+                }
+            }
+            Act::Select(i) => {
+                self.selected_ref = None;
+                self.select_commit(i);
+            }
+            Act::SelectRef(name) => {
+                let hit = self.commits.iter().position(|c| {
+                    c.refs.iter().any(|r| {
+                        r == &name || r.strip_prefix("HEAD -> ") == Some(&name) || r.strip_prefix("tag: ") == Some(&name)
+                    })
+                });
+                self.jump_to(hit, name);
+            }
+            Act::SelectHash(hash, label) => {
+                let hit = self.commits.iter().position(|c| c.hash == hash);
+                self.jump_to(hit, label);
+            }
+            Act::SelectWorking => {
+                self.selected_ref = None;
+                self.select_working();
+            }
+            Act::SetTab(Tab::Commit) => self.select_working(),
+            Act::SetTab(Tab::Changes) => {
+                if let Some(i) = self.selected.or((!self.commits.is_empty()).then_some(0)) {
+                    self.select_commit(i);
+                }
+            }
+            Act::Diff(src) => {
+                if !matches!(src, DiffSource::Commit { .. }) {
+                    self.tab = Tab::Commit;
+                }
+                self.load_diff(src);
+            }
+            Act::Copy(s) => {
+                ctx.copy_text(s);
+                self.ok("Copied");
+            }
+            Act::Ask(prompt) => {
+                self.input = prompt;
+                self.send(ctx);
+            }
+            Act::Send => self.send(ctx),
+            Act::Stop => {
+                if let Some(r) = &self.running {
+                    self.stopping = true;
+                    r.stop();
+                }
+            }
+            Act::NewChat => self.new_chat(),
+            Act::GenMsg => self.gen_commit_msg(ctx),
+            Act::ToggleFolder(k) => {
+                if !self.collapsed.remove(&k) {
+                    self.collapsed.insert(k);
+                }
+            }
+            Act::ToggleSidebar => self.sidebar_open = !self.sidebar_open,
+            Act::ToggleChat => self.chat_open = !self.chat_open,
+        }
+    }
+
+    // ---------- sidebar ----------
+
+    // ---------- dialogs ----------
+
+    // ---------- toolbar ----------
+
+    // ---------- chat ----------
+
+    // ---------- graph ----------
+
+    // ---------- bottom detail ----------
+
+}
+
+impl eframe::App for App {
+    fn save(&mut self, storage: &mut dyn eframe::Storage) {
+        if let Ok(json) = serde_json::to_string(&self.store) {
+            storage.set_string("profiles", json);
+        }
+    }
+
+    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.now = ctx.input(|i| i.time);
+        self.poll();
+        let mut acts = Vec::new();
+        if let Some(p) = ctx.input(|i| i.raw.dropped_files.first().and_then(|f| f.path.clone())) {
+            acts.push(Act::OpenPath(p));
+        }
+        let scroll_to = self.scroll_to.take();
+        if self.sidebar_open {
+            self.sidebar(ctx, &mut acts);
+        }
+        if self.chat_open {
+            self.chat_panel(ctx, &mut acts);
+        }
+        self.toolbar(ctx, &mut acts);
+        self.repo_tabs(ctx, &mut acts);
+        if self.repo.is_some() {
+            self.detail_panel(ctx, &mut acts);
+        }
+        self.graph_panel(ctx, &mut acts, scroll_to);
+        self.dialogs(ctx, &mut acts);
+        self.toast(ctx);
+        for a in acts {
+            self.apply(a, ctx);
+        }
+    }
+}
+

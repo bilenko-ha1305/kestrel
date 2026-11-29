@@ -1,0 +1,300 @@
+//! Bottom panel: commit / working copy details and the diff viewer.
+
+use super::*;
+
+pub(super) fn parse_diff(s: &str) -> Vec<DiffLine> {
+    let (mut old, mut new) = (0u32, 0u32);
+    let mut in_hunk = false;
+    let mut out = vec![];
+    for l in s.lines().take(50_000) {
+        let l = l.replace('\t', "    ");
+        if l.starts_with("@@") {
+            let mut parts = l.split_whitespace().skip(1);
+            let start = |p: Option<&str>| p.and_then(|p| p[1..].split(',').next()?.parse().ok()).unwrap_or(1);
+            old = start(parts.next());
+            new = start(parts.next());
+            in_hunk = true;
+            out.push(DiffLine { kind: Kind::Hunk, old: None, new: None, text: l });
+            continue;
+        }
+        if in_hunk {
+            let (kind, o, n) = match l.chars().next() {
+                Some('+') => (Kind::Add, None, Some(new)),
+                Some('-') => (Kind::Del, Some(old), None),
+                Some(' ') | None => (Kind::Ctx, Some(old), Some(new)),
+                Some('\\') => (Kind::Meta, None, None),
+                _ => {
+                    in_hunk = false; // next file header
+                    (Kind::Meta, None, None)
+                }
+            };
+            if in_hunk {
+                old += o.is_some() as u32;
+                new += n.is_some() as u32;
+                let text = if kind == Kind::Meta { l } else { l.get(1..).unwrap_or("").to_string() };
+                out.push(DiffLine { kind, old: o, new: n, text });
+                continue;
+            }
+        }
+        let skip = ["diff --git", "index ", "--- ", "+++ "];
+        if !skip.iter().any(|p| l.starts_with(p)) {
+            out.push(DiffLine { kind: Kind::Meta, old: None, new: None, text: l });
+        }
+    }
+    out
+}
+
+impl App {
+    pub(super) fn detail_panel(&mut self, ctx: &egui::Context, acts: &mut Vec<Act>) {
+        egui::TopBottomPanel::bottom("detail")
+            .resizable(true)
+            .default_height(400.0)
+            .min_height(160.0)
+            .frame(egui::Frame::new().fill(BG).stroke(Stroke::new(1.0, BORDER)))
+            .show(ctx, |ui| {
+                egui::TopBottomPanel::top("tabs")
+                    .exact_height(40.0)
+                    .frame(egui::Frame::new().inner_margin(Margin::symmetric(12, 0)).stroke(Stroke::new(1.0, BORDER)))
+                    .show_inside(ui, |ui| {
+                        ui.horizontal_centered(|ui| {
+                            ui.spacing_mut().item_spacing.x = 4.0;
+                            for (t, label) in [(Tab::Commit, "Commit"), (Tab::Changes, "Changes")] {
+                                if tab_button(ui, label, self.tab == t).clicked() && self.tab != t {
+                                    acts.push(Act::SetTab(t));
+                                }
+                            }
+                        });
+                    });
+                match self.tab {
+                    Tab::Commit => self.working_view(ui, acts),
+                    Tab::Changes => self.commit_view(ui, acts),
+                }
+            });
+    }
+
+    pub(super) fn commit_view(&self, ui: &mut egui::Ui, acts: &mut Vec<Act>) {
+        let Some(i) = self.selected else {
+            ui.add_space(16.0);
+            ui.label(RichText::new("   Select a commit").color(MUTED));
+            return;
+        };
+        let c = &self.commits[i];
+        egui::TopBottomPanel::top("commit_head")
+            .frame(egui::Frame::new().inner_margin(Margin { left: 16, right: 16, top: 12, bottom: 10 }).stroke(Stroke::new(1.0, BORDER)))
+            .show_inside(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(bold(self.commit_body.lines().next().unwrap_or(&c.subject)).size(15.0).color(TEXT));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        let short = &c.hash[..7.min(c.hash.len())];
+                        let b = egui::Button::new(RichText::new(format!("{}  {short}", icon::COPY)).monospace().size(12.0).color(TEXT))
+                            .fill(SURFACE)
+                            .stroke(Stroke::new(1.0, BORDER))
+                            .corner_radius(6);
+                        if ui.add(b).on_hover_text("Copy full hash").clicked() {
+                            acts.push(Act::Copy(c.hash.clone()));
+                        }
+                        if let Some(name) = &c.stash {
+                            if ui.add(egui::Button::new("Pop").corner_radius(6)).on_hover_text("Apply and remove the stash").clicked() {
+                                acts.push(git_act(&["stash", "pop", name]));
+                            }
+                            if ui.add(egui::Button::new(format!("{}  Apply", icon::ARCHIVE_BOX)).corner_radius(6)).clicked() {
+                                acts.push(git_act(&["stash", "apply", name]));
+                            }
+                        }
+                        if ui.add_enabled(self.running.is_none(), egui::Button::new(format!("{}  Explain", icon::SPARKLE)).corner_radius(6)).clicked() {
+                            acts.push(Act::Ask(format!(
+                                "Explain commit {} (\"{}\"): what it changes and why, and anything risky in it. Use git show.",
+                                c.hash, c.subject
+                            )));
+                        }
+                    });
+                });
+                let body = self.commit_body.lines().skip(1).collect::<Vec<_>>().join("\n");
+                if !body.trim().is_empty() {
+                    ui.label(RichText::new(body.trim()).color(MUTED).size(12.5));
+                }
+                ui.add_space(2.0);
+                ui.horizontal(|ui| {
+                    let (r, _) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
+                    avatar(ui.painter(), r.center(), &c.author);
+                    ui.label(RichText::new(&c.author).size(12.5).color(MUTED));
+                    ui.add_space(8.0);
+                    ui.label(RichText::new(&c.date).size(12.5).color(MUTED));
+                    ui.add_space(8.0);
+                    let parents: Vec<&str> = c.parents.iter().map(|p| &p[..7.min(p.len())]).collect();
+                    if !parents.is_empty() {
+                        ui.label(RichText::new(format!("Parents: {}", parents.join(", "))).monospace().size(12.0).color(MUTED));
+                    }
+                });
+            });
+
+        egui::SidePanel::left("commit_files")
+            .resizable(true)
+            .default_width(320.0)
+            .frame(egui::Frame::new().inner_margin(Margin::symmetric(10, 10)).stroke(Stroke::new(1.0, BORDER)))
+            .show_inside(ui, |ui| {
+                list_title(ui, &format!("CHANGED FILES ({})", self.commit_files.len()));
+                egui::ScrollArea::vertical().id_salt("commit_files_scroll").auto_shrink(false).show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    for (code, path) in &self.commit_files {
+                        let src = DiffSource::Commit { hash: c.hash.clone(), path: path.clone() };
+                        let (r, _) = file_row(ui, *code, path, self.diff_source.as_ref() == Some(&src), None);
+                        if r.clicked() {
+                            acts.push(Act::Diff(src));
+                        }
+                    }
+                });
+            });
+        egui::CentralPanel::default().frame(egui::Frame::new()).show_inside(ui, |ui| self.diff_view(ui));
+    }
+
+    pub(super) fn working_view(&mut self, ui: &mut egui::Ui, acts: &mut Vec<Act>) {
+        egui::SidePanel::left("working_files")
+            .resizable(true)
+            .default_width(320.0)
+            .frame(egui::Frame::new().inner_margin(Margin::symmetric(10, 10)).stroke(Stroke::new(1.0, BORDER)))
+            .show_inside(ui, |ui| {
+                egui::TopBottomPanel::bottom("commit_box").frame(egui::Frame::new().inner_margin(Margin { left: 0, right: 0, top: 10, bottom: 0 })).show_inside(ui, |ui| {
+                    egui::Frame::new().stroke(Stroke::new(1.0, BORDER_STRONG)).corner_radius(8).inner_margin(8).show(ui, |ui| {
+                        ui.add(
+                            egui::TextEdit::multiline(&mut self.commit_msg)
+                                .frame(false)
+                                .hint_text("Commit message")
+                                .desired_rows(3)
+                                .desired_width(f32::INFINITY),
+                        );
+                    });
+                    ui.add_space(8.0);
+                    ui.horizontal(|ui| {
+                        let can = !self.staged.is_empty() && !self.commit_msg.trim().is_empty();
+                        let n = self.staged.len();
+                        let label = format!("Commit {n} file{}", if n == 1 { "" } else { "s" });
+                        let btn = egui::Button::new(bold(label).color(if can { ON_ACCENT } else { FAINT }))
+                            .fill(if can { ACCENT } else { SURFACE })
+                            .corner_radius(6);
+                        if ui.add_enabled(can, btn).clicked() {
+                            acts.push(Act::Commit);
+                        }
+                        if self.gen_msg.is_some() {
+                            ui.spinner();
+                        } else if ui
+                            .add_enabled(!self.staged.is_empty(), egui::Button::new(format!("{}  Write message", icon::SPARKLE)).corner_radius(6))
+                            .on_hover_text("Claude drafts a message from the staged diff")
+                            .clicked()
+                        {
+                            acts.push(Act::GenMsg);
+                        }
+                    });
+                });
+
+                egui::ScrollArea::vertical().id_salt("working_scroll").auto_shrink(false).show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    let sel = self.diff_source.clone();
+                    if list_title_action(ui, &format!("UNSTAGED ({})", self.unstaged.len()), (!self.unstaged.is_empty()).then_some("Stage all")) {
+                        acts.push(git_act(&["add", "-A"]));
+                    }
+                    for f in &self.unstaged {
+                        let src = DiffSource::Unstaged { path: f.path.clone(), untracked: f.code == '?' };
+                        let (r, btn) = file_row(ui, f.code, &f.path, sel.as_ref() == Some(&src), Some((icon::PLUS, "Stage")));
+                        if btn {
+                            acts.push(git_act(&["add", "--", &f.path]));
+                        } else if r.clicked() {
+                            acts.push(Act::Diff(src));
+                        }
+                    }
+                    ui.add_space(12.0);
+                    if list_title_action(ui, &format!("STAGED ({})", self.staged.len()), (!self.staged.is_empty()).then_some("Unstage all")) {
+                        acts.push(git_act(&["restore", "--staged", "."]));
+                    }
+                    for f in &self.staged {
+                        let src = DiffSource::Staged(f.path.clone());
+                        let (r, btn) = file_row(ui, f.code, &f.path, sel.as_ref() == Some(&src), Some((icon::MINUS, "Unstage")));
+                        if btn {
+                            acts.push(git_act(&["restore", "--staged", "--", &f.path]));
+                        } else if r.clicked() {
+                            acts.push(Act::Diff(src));
+                        }
+                    }
+                    if self.changes_count() > 0 {
+                        ui.add_space(14.0);
+                        let b = egui::Button::new(RichText::new(format!("{}  Ask Claude to review", icon::SPARKLE)).size(12.5).color(ACCENT)).frame(false);
+                        if ui.add_enabled(self.running.is_none(), b).clicked() {
+                            acts.push(Act::Ask(
+                                "Review my uncommitted changes (git diff and git diff --cached). Point out bugs and risky \
+                                 code, most important first. Don't edit anything."
+                                    .into(),
+                            ));
+                        }
+                    } else {
+                        ui.add_space(12.0);
+                        ui.label(RichText::new("Working tree clean").color(FAINT));
+                    }
+                });
+            });
+        egui::CentralPanel::default().frame(egui::Frame::new()).show_inside(ui, |ui| self.diff_view(ui));
+    }
+
+    pub(super) fn diff_view(&self, ui: &mut egui::Ui) {
+        let Some(src) = &self.diff_source else { return };
+        egui::Frame::new().inner_margin(Margin::symmetric(14, 9)).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(icon::FILE_TEXT).size(14.0).color(FAINT));
+                ui.label(RichText::new(src.path()).monospace().size(12.5).color(TEXT));
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    let tag = match src {
+                        DiffSource::Unstaged { untracked: true, .. } => "untracked".to_string(),
+                        DiffSource::Unstaged { .. } => "unstaged".to_string(),
+                        DiffSource::Staged(_) => "staged".to_string(),
+                        DiffSource::Commit { hash, .. } => hash[..7.min(hash.len())].to_string(),
+                    };
+                    egui::Frame::new().fill(hex(0xE3EEFD)).corner_radius(9).inner_margin(Margin::symmetric(8, 2)).show(ui, |ui| {
+                        ui.label(RichText::new(tag).monospace().size(11.5).color(ACCENT));
+                    });
+                });
+            });
+        });
+        let sep = ui.cursor().min.y;
+        ui.painter().hline(ui.max_rect().x_range(), sep, Stroke::new(1.0, BORDER));
+        if self.diff.is_empty() {
+            ui.add_space(16.0);
+            ui.label(RichText::new("   No changes to show").color(MUTED));
+            return;
+        }
+        let font = FontId::monospace(12.5);
+        let char_w = ui.fonts(|f| f.glyph_width(&font, 'm'));
+        let num_w = char_w * 5.0 + 8.0;
+        let gutter = num_w * 2.0;
+        let width = (gutter + 30.0 + char_w * self.diff_width as f32).max(ui.available_width());
+        ui.spacing_mut().item_spacing = Vec2::ZERO;
+        egui::ScrollArea::both().id_salt("diff").auto_shrink(false).show_rows(ui, 20.0, self.diff.len(), |ui, range| {
+            for line in &self.diff[range] {
+                let (rect, _) = ui.allocate_exact_size(vec2(width, 20.0), Sense::hover());
+                let p = ui.painter();
+                let (bg, gbg, fg, sign) = match line.kind {
+                    Kind::Add => (ADD_BG, ADD_GUTTER, TEXT, "+"),
+                    Kind::Del => (DEL_BG, DEL_GUTTER, TEXT, "-"),
+                    Kind::Hunk => (HUNK_BG, HUNK_BG, ACCENT, ""),
+                    Kind::Meta => (BG, GUTTER_BG, FAINT, ""),
+                    Kind::Ctx => (BG, GUTTER_BG, TEXT, ""),
+                };
+                p.rect_filled(rect, 0.0, bg);
+                let g = Rect::from_min_size(rect.min, vec2(gutter, rect.height()));
+                p.rect_filled(g, 0.0, gbg);
+                p.vline(g.right(), rect.y_range(), Stroke::new(1.0, BORDER));
+                let y = rect.center().y;
+                let num = |n: Option<u32>| n.map(|n| n.to_string()).unwrap_or_default();
+                p.text(pos2(rect.left() + num_w - 6.0, y), Align2::RIGHT_CENTER, num(line.old), font.clone(), FAINT);
+                p.text(pos2(rect.left() + gutter - 8.0, y), Align2::RIGHT_CENTER, num(line.new), font.clone(), FAINT);
+                let x = g.right() + 10.0;
+                let sign_color = match line.kind {
+                    Kind::Add => GREEN,
+                    Kind::Del => RED,
+                    _ => fg,
+                };
+                p.text(pos2(x, y), Align2::LEFT_CENTER, sign, font.clone(), sign_color);
+                p.text(pos2(x + char_w * 1.5, y), Align2::LEFT_CENTER, &line.text, font.clone(), fg);
+            }
+        });
+    }
+}

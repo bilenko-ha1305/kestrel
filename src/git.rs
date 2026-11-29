@@ -1,0 +1,293 @@
+//! Thin wrapper over the `git` CLI.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::Mutex;
+
+/// Extra environment for every git call: the active profile's identity and
+/// credential helpers (as GIT_CONFIG_* pairs, so tokens never hit argv).
+static PROFILE_ENV: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
+
+pub fn set_profile_env(env: Vec<(String, String)>) {
+    *PROFILE_ENV.lock().unwrap() = env;
+}
+
+fn output(repo: &Path, args: &[&str], ok_codes: &[i32]) -> Result<String, String> {
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(repo)
+        .args(args)
+        .env("GIT_TERMINAL_PROMPT", "0") // fail instead of hanging on a credential prompt
+        .envs(PROFILE_ENV.lock().unwrap().iter().map(|(k, v)| (k, v)))
+        .output()
+        .map_err(|e| format!("failed to run git: {e}"))?;
+    let code = out.status.code().unwrap_or(-1);
+    if ok_codes.contains(&code) {
+        Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+    } else {
+        let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        Err(if err.is_empty() { format!("git {} failed ({code})", args.join(" ")) } else { err })
+    }
+}
+
+pub fn run(repo: &Path, args: &[&str]) -> Result<String, String> {
+    output(repo, args, &[0])
+}
+
+pub fn toplevel(path: &Path) -> Result<PathBuf, String> {
+    run(path, &["rev-parse", "--show-toplevel"]).map(|s| PathBuf::from(s.trim()))
+}
+
+#[derive(Clone)]
+pub struct Commit {
+    pub hash: String,
+    pub parents: Vec<String>,
+    pub author: String,
+    pub date: String,
+    pub refs: Vec<String>,
+    pub subject: String,
+    /// Set for stash entries, e.g. "stash@{0}".
+    pub stash: Option<String>,
+}
+
+pub fn log(repo: &Path, limit: usize) -> Result<Vec<Commit>, String> {
+    let n = format!("-n{limit}");
+    let out = run(
+        repo,
+        &["log", "--exclude=refs/stash", "--all", "--topo-order", &n, "--date=format-local:%b %-d, %Y at %-I:%M %p", "--format=%H%x1f%P%x1f%an%x1f%ad%x1f%D%x1f%s%x1e"],
+    )?;
+    Ok(out
+        .split('\x1e')
+        .filter_map(|rec| {
+            let f: Vec<&str> = rec.trim_start_matches('\n').splitn(6, '\x1f').collect();
+            if f.len() < 6 {
+                return None;
+            }
+            Some(Commit {
+                hash: f[0].into(),
+                parents: f[1].split_whitespace().map(Into::into).collect(),
+                author: f[2].into(),
+                date: f[3].into(),
+                refs: if f[4].is_empty() { vec![] } else { f[4].split(", ").map(Into::into).collect() },
+                subject: f[5].trim_end().into(),
+                stash: None,
+            })
+        })
+        .collect())
+}
+
+pub struct FileChange {
+    pub path: String,
+    pub code: char,
+}
+
+/// Returns (staged, unstaged). Untracked files are unstaged with code '?'.
+pub fn status(repo: &Path) -> Result<(Vec<FileChange>, Vec<FileChange>), String> {
+    let out = run(repo, &["status", "--porcelain=v1", "-z", "--untracked-files=all"])?;
+    let (mut staged, mut unstaged) = (vec![], vec![]);
+    let mut it = out.split('\0');
+    while let Some(e) = it.next() {
+        if e.len() < 4 {
+            continue;
+        }
+        let b = e.as_bytes();
+        let (x, y) = (b[0] as char, b[1] as char);
+        let path = e[3..].to_string();
+        if x == 'R' || x == 'C' {
+            it.next(); // original path
+        }
+        if x == '?' {
+            unstaged.push(FileChange { path, code: '?' });
+            continue;
+        }
+        if x != ' ' {
+            staged.push(FileChange { path: path.clone(), code: x });
+        }
+        if y != ' ' {
+            unstaged.push(FileChange { path, code: y });
+        }
+    }
+    Ok((staged, unstaged))
+}
+
+pub struct Branch {
+    pub name: String,
+    pub remote: bool,
+    pub head: bool,
+    pub ahead: u32,
+    pub behind: u32,
+    /// Fully merged into HEAD (local branches only, never the current one).
+    pub merged: bool,
+}
+
+pub fn branches(repo: &Path) -> Result<Vec<Branch>, String> {
+    let out = run(
+        repo,
+        &["for-each-ref", "--format=%(HEAD)%1f%(refname:short)%1f%(refname)%1f%(upstream:track,nobracket)", "refs/heads", "refs/remotes"],
+    )?;
+    let merged = run(repo, &["branch", "--merged", "HEAD", "--format=%(refname:short)"]).unwrap_or_default();
+    let merged: Vec<&str> = merged.lines().collect();
+    Ok(out
+        .lines()
+        .filter_map(|l| {
+            let f: Vec<&str> = l.split('\x1f').collect();
+            if f.len() < 4 || f[2].ends_with("/HEAD") {
+                return None;
+            }
+            // track looks like "ahead 1, behind 2" (or "gone", or empty)
+            let count = |key: &str| {
+                f[3].split(", ").find_map(|p| p.strip_prefix(key)).and_then(|n| n.trim().parse().ok()).unwrap_or(0)
+            };
+            let (remote, head) = (f[2].starts_with("refs/remotes/"), f[0] == "*");
+            Some(Branch {
+                name: f[1].into(),
+                remote,
+                head,
+                ahead: count("ahead "),
+                behind: count("behind "),
+                merged: !remote && !head && merged.contains(&f[1]),
+            })
+        })
+        .collect())
+}
+
+/// Tags, newest first.
+pub fn tags(repo: &Path) -> Vec<String> {
+    run(repo, &["for-each-ref", "--sort=-creatordate", "--format=%(refname:short)", "refs/tags"])
+        .map(|s| s.lines().map(String::from).collect())
+        .unwrap_or_default()
+}
+
+/// Stashes, newest first, as graph rows hanging off the commit they were made on.
+pub fn stashes(repo: &Path) -> Vec<Commit> {
+    let out = run(repo, &["stash", "list", "--date=format-local:%b %-d, %Y at %-I:%M %p", "--format=%H%x1f%P%x1f%an%x1f%ad%x1f%s"]).unwrap_or_default();
+    // Newest first, so the position is the stash index. (%gd can't be used: with
+    // --date it turns into a date-based selector.)
+    out.lines()
+        .enumerate()
+        .filter_map(|(i, l)| {
+            let f: Vec<&str> = l.splitn(5, '\x1f').collect();
+            if f.len() < 5 {
+                return None;
+            }
+            Some(Commit {
+                hash: f[0].into(),
+                // Only the base commit: the index/untracked parents are stash internals.
+                parents: f[1].split_whitespace().take(1).map(Into::into).collect(),
+                author: f[2].into(),
+                date: f[3].into(),
+                refs: vec![],
+                subject: f[4].into(),
+                stash: Some(format!("stash@{{{i}}}")),
+            })
+        })
+        .collect()
+}
+
+/// Puts each stash right above its base commit so the graph draws it as a short side branch.
+pub fn insert_stashes(commits: &mut Vec<Commit>, stashes: &[Commit]) {
+    for s in stashes.iter().rev() {
+        if let Some(i) = s.parents.first().and_then(|b| commits.iter().position(|c| &c.hash == b)) {
+            commits.insert(i, s.clone());
+        }
+    }
+}
+
+/// Linked worktrees (not the main one) as (path, branch).
+pub fn worktrees(repo: &Path) -> Vec<(String, String)> {
+    let out = run(repo, &["worktree", "list", "--porcelain"]).unwrap_or_default();
+    out.split("\n\n")
+        .skip(1)
+        .filter_map(|block| {
+            let path = block.lines().find_map(|l| l.strip_prefix("worktree "))?;
+            let branch = block.lines().find_map(|l| l.strip_prefix("branch refs/heads/")).unwrap_or("detached");
+            Some((path.into(), branch.into()))
+        })
+        .collect()
+}
+
+/// (behind, ahead) relative to upstream, None when there is no upstream.
+pub fn ahead_behind(repo: &Path) -> Option<(u32, u32)> {
+    let out = run(repo, &["rev-list", "--left-right", "--count", "@{upstream}...HEAD"]).ok()?;
+    let mut it = out.split_whitespace().map(|n| n.parse().unwrap_or(0));
+    Some((it.next()?, it.next()?))
+}
+
+#[derive(Clone, PartialEq)]
+pub enum DiffSource {
+    Unstaged { path: String, untracked: bool },
+    Staged(String),
+    Commit { hash: String, path: String },
+}
+
+impl DiffSource {
+    pub fn path(&self) -> &str {
+        match self {
+            DiffSource::Unstaged { path, .. } | DiffSource::Staged(path) | DiffSource::Commit { path, .. } => path,
+        }
+    }
+}
+
+pub fn diff(repo: &Path, src: &DiffSource) -> Result<String, String> {
+    match src {
+        // `--no-index` exits 1 when files differ, which is always the case here.
+        DiffSource::Unstaged { path, untracked: true } => {
+            output(repo, &["diff", "--no-color", "--no-index", "--", "/dev/null", path], &[0, 1])
+        }
+        DiffSource::Unstaged { path, .. } => run(repo, &["diff", "--no-color", "--", path]),
+        DiffSource::Staged(path) => run(repo, &["diff", "--no-color", "--cached", "--", path]),
+        DiffSource::Commit { hash, path } => {
+            run(repo, &["show", "--no-color", "--format=", "--diff-merges=first-parent", hash, "--", path])
+        }
+    }
+}
+
+/// Files changed in a commit as (status letter, path).
+pub fn commit_files(repo: &Path, hash: &str) -> Result<Vec<(char, String)>, String> {
+    let out = run(repo, &["show", "--format=", "--name-status", "--diff-merges=first-parent", "-z", hash])?;
+    let mut files = vec![];
+    let mut it = out.split('\0').filter(|s| !s.is_empty());
+    while let Some(st) = it.next() {
+        let code = st.chars().next().unwrap_or('M');
+        if code == 'R' || code == 'C' {
+            it.next(); // old path
+        }
+        if let Some(p) = it.next() {
+            files.push((code, p.to_string()));
+        }
+    }
+    Ok(files)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn c(hash: &str, parents: &[&str]) -> Commit {
+        Commit {
+            hash: hash.into(),
+            parents: parents.iter().map(|p| p.to_string()).collect(),
+            author: String::new(),
+            date: String::new(),
+            refs: vec![],
+            subject: String::new(),
+            stash: None,
+        }
+    }
+
+    #[test]
+    fn stashes_sit_right_above_their_base_and_draw_as_a_side_branch() {
+        let mut log = vec![c("C", &["B"]), c("B", &["A"]), c("A", &[])];
+        let mut s0 = c("S0", &["A"]);
+        s0.stash = Some("stash@{0}".into());
+        let mut s1 = c("S1", &["B"]);
+        s1.stash = Some("stash@{1}".into());
+        let orphan = c("S2", &["not-loaded"]); // base older than the log limit: skipped
+        insert_stashes(&mut log, &[s0, s1, orphan]);
+        let order: Vec<&str> = log.iter().map(|c| c.hash.as_str()).collect();
+        assert_eq!(order, ["C", "S1", "B", "S0", "A"]);
+        let (rows, _) = crate::graph::build(&log);
+        assert_eq!(rows[1].col, 1, "stash gets its own lane");
+        assert!(rows[1].bottom.contains(&(1, 0)), "and joins its base's lane");
+    }
+}

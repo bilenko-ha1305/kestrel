@@ -1,0 +1,150 @@
+//! Top toolbar and the status toast.
+
+use super::*;
+
+impl App {
+    pub(super) fn toolbar(&mut self, ctx: &egui::Context, acts: &mut Vec<Act>) {
+        egui::TopBottomPanel::top("toolbar")
+            .exact_height(TOOLBAR_H)
+            .frame(egui::Frame::new().fill(BG).inner_margin(Margin::symmetric(14, 0)).stroke(Stroke::new(1.0, BORDER)))
+            .show(ctx, |ui| {
+                let full = ui.max_rect();
+                drag_window(ui, full, "toolbar_drag");
+                let cy = full.center().y;
+
+                // Left: sidebar toggle (when hidden), repo name and branch.
+                let mut left = full.left();
+                if !self.sidebar_open {
+                    left += TRAFFIC_LIGHTS_W;
+                    let r = Rect::from_center_size(pos2(left + 8.0, cy), vec2(30.0, 26.0));
+                    if icon_button_at(ui, r, "sidebar_show", icon::SIDEBAR_SIMPLE, false).on_hover_text("Show sidebar").clicked() {
+                        acts.push(Act::ToggleSidebar);
+                    }
+                    left += 34.0;
+                }
+                let p = ui.painter();
+                match &self.repo {
+                    Some(repo) => {
+                        let name = repo.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                        p.text(pos2(left, cy - 8.0), Align2::LEFT_CENTER, name, bold_font(14.0), TEXT);
+                        p.text(pos2(left, cy + 9.0), Align2::LEFT_CENTER, &self.branch, FontId::proportional(12.0), MUTED);
+                    }
+                    None => {
+                        let r = Rect::from_min_size(pos2(left, cy - 14.0), vec2(150.0, 28.0));
+                        if ui.put(r, egui::Button::new("Open repository…")).clicked() {
+                            acts.push(Act::Open);
+                        }
+                    }
+                }
+
+                // Center: git actions.
+                let has_repo = self.repo.is_some();
+                let idle = has_repo && self.bg_job.is_none();
+                let busy = self.bg_job.as_ref().map(|(l, _)| *l);
+                let ahead = self.ahead_behind.map(|x| x.1).unwrap_or(0);
+                let (bw, n) = (64.0, 5.0);
+                let mut x = (full.center().x - bw * n / 2.0).max(left + 180.0);
+                let mut slot = || {
+                    let r = Rect::from_min_size(pos2(x, cy - 21.0), vec2(bw, 42.0));
+                    x += bw;
+                    r
+                };
+
+                if tool_button(ui, slot(), "Fetch", icon::CLOUD_ARROW_DOWN, None, idle, busy == Some("Fetch")).clicked() {
+                    acts.push(Act::GitBg("Fetch", vec!["fetch".into(), "--all".into(), "--prune".into()]));
+                }
+                if tool_button(ui, slot(), "Pull", icon::ARROW_LINE_DOWN, None, idle, busy == Some("Pull")).clicked() {
+                    acts.push(Act::GitBg("Pull", vec!["pull".into(), "--ff-only".into()]));
+                }
+                let badge = (ahead > 0).then_some(ahead);
+                if tool_button(ui, slot(), "Push", icon::ARROW_LINE_UP, badge, idle, busy == Some("Push")).clicked() {
+                    let args: &[&str] = if self.ahead_behind.is_some() { &["push"] } else { &["push", "-u", "origin", "HEAD"] };
+                    acts.push(Act::GitBg("Push", args.iter().map(|s| s.to_string()).collect()));
+                }
+                let stash = tool_button(ui, slot(), "Stash", icon::ARCHIVE_BOX, None, has_repo, false);
+                let stash_popup = ui.make_persistent_id("stash_popup");
+                if stash.clicked() {
+                    ui.memory_mut(|m| m.toggle_popup(stash_popup));
+                }
+                egui::popup::popup_below_widget(ui, stash_popup, &stash, egui::PopupCloseBehavior::CloseOnClick, |ui| {
+                    ui.set_min_width(190.0);
+                    if ui.button("Stash all changes").clicked() {
+                        acts.push(git_act(&["stash", "push", "--include-untracked"]));
+                    }
+                    if ui.add_enabled(!self.stashes.is_empty(), egui::Button::new("Pop latest stash")).clicked() {
+                        acts.push(git_act(&["stash", "pop"]));
+                    }
+                    if ui.add_enabled(!self.stashes.is_empty(), egui::Button::new("Apply latest stash")).clicked() {
+                        acts.push(git_act(&["stash", "apply"]));
+                    }
+                });
+                let branch = tool_button(ui, slot(), "Branch", icon::GIT_BRANCH, None, has_repo, false);
+                let branch_popup = ui.make_persistent_id("branch_popup");
+                if branch.clicked() {
+                    ui.memory_mut(|m| m.toggle_popup(branch_popup));
+                }
+                egui::popup::popup_below_widget(ui, branch_popup, &branch, egui::PopupCloseBehavior::CloseOnClickOutside, |ui| {
+                    ui.set_min_width(240.0);
+                    ui.label(RichText::new(format!("New branch from {}", self.branch)).color(MUTED).size(12.0));
+                    let r = ui.add(egui::TextEdit::singleline(&mut self.new_branch).hint_text("feature/name").desired_width(f32::INFINITY));
+                    r.request_focus();
+                    let enter = r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+                    let name = self.new_branch.trim().to_string();
+                    if (ui.add_enabled(!name.is_empty(), egui::Button::new("Create and switch")).clicked() || enter) && !name.is_empty() {
+                        acts.push(git_act(&["switch", "-c", &name]));
+                        self.new_branch.clear();
+                        ui.memory_mut(|m| m.close_popup());
+                    }
+                });
+
+                // Right: Claude toggle and commit filter.
+                let chat_r = Rect::from_min_size(pos2(full.right() - bw, cy - 21.0), vec2(bw, 42.0));
+                if tool_button(ui, chat_r, "Claude", icon::SPARKLE, None, true, self.running.is_some() && !self.chat_open).clicked() {
+                    acts.push(Act::ToggleChat);
+                }
+                let fw = 240.0f32.min((chat_r.left() - x - 24.0).max(0.0));
+                if fw > 80.0 {
+                    let fr = Rect::from_min_size(pos2(chat_r.left() - fw - 10.0, cy - 15.0), vec2(fw, 30.0));
+                    ui.painter().rect(fr, CornerRadius::same(8), SURFACE, Stroke::new(1.0, BORDER), StrokeKind::Inside);
+                    ui.painter().text(pos2(fr.left() + 12.0, cy), Align2::LEFT_CENTER, icon::MAGNIFYING_GLASS, FontId::proportional(14.0), FAINT);
+                    let te = Rect::from_min_max(pos2(fr.left() + 32.0, fr.top() + 6.0), pos2(fr.right() - 8.0, fr.bottom() - 4.0));
+                    ui.put(te, egui::TextEdit::singleline(&mut self.filter).hint_text("Filter commits").frame(false));
+                }
+            });
+    }
+
+    pub(super) fn toast(&mut self, ctx: &egui::Context) {
+        let Some((msg, is_err, t)) = &self.status else { return };
+        let ttl = if *is_err { 8.0 } else { 3.0 };
+        if self.now - t > ttl {
+            self.status = None;
+            return;
+        }
+        ctx.request_repaint_after(std::time::Duration::from_millis(500));
+        let (msg, is_err) = (msg.clone(), *is_err);
+        let clicked = egui::Area::new(Id::new("toast"))
+            .anchor(Align2::CENTER_BOTTOM, vec2(0.0, -20.0))
+            .order(egui::Order::Foreground)
+            .show(ctx, |ui| {
+                egui::Frame::new()
+                    .fill(if is_err { hex(0xFFF1F1) } else { hex(0x1D1D1F) })
+                    .stroke(Stroke::new(1.0, if is_err { hex(0xF5C2C2) } else { hex(0x1D1D1F) }))
+                    .corner_radius(10)
+                    .inner_margin(Margin::symmetric(14, 9))
+                    .shadow(egui::Shadow { offset: [0, 4], blur: 16, spread: 0, color: Color32::from_black_alpha(30) })
+                    .show(ui, |ui| {
+                        ui.set_max_width(520.0);
+                        let color = if is_err { RED } else { hex(0xF5F5F7) };
+                        let ic = if is_err { icon::WARNING } else { icon::CHECK };
+                        ui.label(RichText::new(format!("{ic}  {msg}")).color(color).size(12.5));
+                    })
+                    .response
+                    .interact(Sense::click())
+                    .clicked()
+            })
+            .inner;
+        if clicked {
+            self.status = None;
+        }
+    }
+}

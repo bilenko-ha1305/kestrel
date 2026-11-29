@@ -1,0 +1,317 @@
+//! Left sidebar: profile switcher, branches, remotes, worktrees, tags, stashes; repo tabs.
+
+use super::*;
+
+#[derive(Default)]
+pub(super) struct Tree<'a> {
+    pub(super) leaf: Option<&'a Branch>,
+    pub(super) kids: BTreeMap<&'a str, Tree<'a>>,
+}
+
+impl<'a> Tree<'a> {
+    pub(super) fn insert(&mut self, parts: &[&'a str], b: &'a Branch) {
+        match parts.split_first() {
+            None => self.leaf = Some(b),
+            Some((first, rest)) => self.kids.entry(first).or_default().insert(rest, b),
+        }
+    }
+}
+
+pub(super) fn branch_row(ui: &mut egui::Ui, b: &Branch, label: &str, depth: usize, selected: bool, acts: &mut Vec<Act>) {
+    let arrows = {
+        let mut s = String::new();
+        if b.ahead > 0 {
+            s += &format!("{}{}", icon::ARROW_UP, b.ahead);
+        }
+        if b.behind > 0 {
+            s += &format!("{}{}", icon::ARROW_DOWN, b.behind);
+        }
+        s
+    };
+    let mut pills = vec![];
+    if b.head {
+        let text = if arrows.is_empty() { "HEAD".to_string() } else { format!("HEAD  {arrows}") };
+        pills.push(Pill { text, fill: SURFACE_HI, fg: TEXT });
+    } else if !arrows.is_empty() {
+        pills.push(Pill { text: arrows, fill: SURFACE_HI, fg: MUTED });
+    }
+    if b.merged {
+        pills.push(Pill { text: "merged".into(), fill: hex(0xDCF5E3), fg: hex(0x1F7A3A) });
+    }
+    let r = sidebar_row(ui, depth, None, icon::GIT_BRANCH, FAINT, label, b.head, selected, &pills)
+        .on_hover_text(format!("{}\nClick to show, double-click to check out", b.name));
+    // `git switch origin/foo` would detach; `git switch foo` creates a tracking branch.
+    let local_name = if b.remote { b.name.split_once('/').map(|x| x.1).unwrap_or(&b.name) } else { &b.name };
+    if r.double_clicked() && !b.head {
+        acts.push(git_act(&["switch", local_name]));
+    } else if r.clicked() {
+        acts.push(Act::SelectRef(b.name.clone()));
+    }
+    r.context_menu(|ui| {
+        if ui.add_enabled(!b.head, egui::Button::new("Checkout")).clicked() {
+            acts.push(git_act(&["switch", local_name]));
+            ui.close_menu();
+        }
+        if ui.add_enabled(!b.head, egui::Button::new("Merge into current branch")).clicked() {
+            acts.push(git_act(&["merge", "--no-edit", &b.name]));
+            ui.close_menu();
+        }
+        if !b.remote && ui.add_enabled(!b.head, egui::Button::new("Delete (safe)")).clicked() {
+            acts.push(git_act(&["branch", "-d", &b.name]));
+            ui.close_menu();
+        }
+        if ui.button("Copy name").clicked() {
+            acts.push(Act::Copy(b.name.clone()));
+            ui.close_menu();
+        }
+    });
+}
+
+pub(super) struct Pill {
+    pub(super) text: String,
+    pub(super) fill: Color32,
+    pub(super) fg: Color32,
+}
+
+/// One sidebar line: optional caret (folders), icon, label, right-aligned pills.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn sidebar_row(
+    ui: &mut egui::Ui,
+    depth: usize,
+    caret: Option<bool>,
+    ic: &str,
+    icon_color: Color32,
+    label: &str,
+    strong: bool,
+    selected: bool,
+    pills: &[Pill],
+) -> Response {
+    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::click());
+    let p = ui.painter();
+    if selected {
+        p.rect_filled(rect, CornerRadius::same(6), hex(0xDCDCE0));
+    } else if resp.hovered() {
+        p.rect_filled(rect, CornerRadius::same(6), SIDEBAR_HOVER);
+    }
+    let cy = rect.center().y;
+    let mut x = rect.left() + 6.0 + depth as f32 * 16.0;
+    if let Some(open) = caret {
+        let c = if open { icon::CARET_DOWN } else { icon::CARET_RIGHT };
+        p.text(pos2(x, cy), Align2::LEFT_CENTER, c, FontId::proportional(11.0), FAINT);
+        x += 14.0;
+    }
+    p.text(pos2(x, cy), Align2::LEFT_CENTER, ic, FontId::proportional(14.0), icon_color);
+    x += 22.0;
+    let mut right = rect.right() - 6.0;
+    for pill in pills.iter().rev() {
+        let g = p.layout_no_wrap(pill.text.clone(), bold_font(10.5), pill.fg);
+        let r = Rect::from_min_size(pos2(right - g.size().x - 14.0, cy - 9.0), vec2(g.size().x + 14.0, 18.0));
+        p.rect_filled(r, CornerRadius::same(9), pill.fill);
+        p.galley(pos2(r.left() + 7.0, cy - g.size().y / 2.0), g, pill.fg);
+        right = r.left() - 4.0;
+    }
+    let font = if strong { bold_font(13.5) } else { FontId::proportional(13.5) };
+    let lp = ui.painter_at(Rect::from_min_max(pos2(x, rect.top()), pos2(right - 2.0, rect.bottom())));
+    lp.text(pos2(x, cy), Align2::LEFT_CENTER, label, font, TEXT);
+    resp
+}
+
+pub(super) fn stash_menu(ui: &mut egui::Ui, name: &str, acts: &mut Vec<Act>) {
+    for (label, cmd) in [("Apply stash", "apply"), ("Pop stash", "pop"), ("Drop stash", "drop")] {
+        if ui.button(label).clicked() {
+            acts.push(git_act(&["stash", cmd, name]));
+            ui.close_menu();
+        }
+    }
+}
+
+impl App {
+    pub(super) fn sidebar(&self, ctx: &egui::Context, acts: &mut Vec<Act>) {
+        egui::SidePanel::left("sidebar")
+            .resizable(true)
+            .default_width(260.0)
+            .min_width(200.0)
+            .frame(egui::Frame::new().fill(SIDEBAR).inner_margin(Margin { left: 10, right: 10, top: 0, bottom: 8 }))
+            .show(ctx, |ui| {
+                // Titlebar zone: traffic lights live here, the rest drags the window.
+                let (bar, _) = ui.allocate_exact_size(vec2(ui.available_width(), TOOLBAR_H), Sense::hover());
+                drag_window(ui, bar, "sidebar_drag");
+                let btn = Rect::from_center_size(pos2(bar.left() + TRAFFIC_LIGHTS_W + 6.0, bar.top() + 22.0), vec2(30.0, 26.0));
+                if icon_button_at(ui, btn, "sidebar_toggle", icon::SIDEBAR_SIMPLE, false).on_hover_text("Hide sidebar").clicked() {
+                    acts.push(Act::ToggleSidebar);
+                }
+                let pr = Rect::from_min_max(pos2(btn.right() + 6.0, btn.top()), pos2(bar.right(), btn.bottom()));
+                self.profile_switcher(ui, pr, acts);
+
+                if self.repo.is_none() {
+                    ui.label(RichText::new("No repository").color(MUTED));
+                    return;
+                }
+                egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = 0.0;
+
+                    section_title(ui, "LOCAL BRANCHES");
+                    let mut local = Tree::default();
+                    for b in self.branches.iter().filter(|b| !b.remote) {
+                        local.insert(&b.name.split('/').collect::<Vec<_>>(), b);
+                    }
+                    self.tree_ui(ui, &local, "local", 0, acts);
+
+                    section_title(ui, "REMOTES");
+                    let mut remote = Tree::default();
+                    for b in self.branches.iter().filter(|b| b.remote) {
+                        remote.insert(&b.name.split('/').collect::<Vec<_>>(), b);
+                    }
+                    self.tree_ui(ui, &remote, "remote", 0, acts);
+
+                    if !self.worktrees.is_empty() {
+                        section_title(ui, "WORKTREES");
+                        for (path, branch) in &self.worktrees {
+                            let name = Path::new(path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                            let pill = Pill { text: branch.clone(), fill: SURFACE_HI, fg: MUTED };
+                            sidebar_row(ui, 0, None, icon::TREE_STRUCTURE, FAINT, &name, false, false, &[pill]).on_hover_text(path);
+                        }
+                    }
+
+                    if !self.tags.is_empty() {
+                        section_title(ui, "TAGS");
+                        for t in &self.tags {
+                            let sel = self.selected_ref.as_deref() == Some(t.as_str());
+                            let r = sidebar_row(ui, 0, None, icon::TAG, ORANGE, t, false, sel, &[]);
+                            if r.clicked() {
+                                acts.push(Act::SelectRef(t.clone()));
+                            }
+                            r.context_menu(|ui| {
+                                if ui.button("Checkout (detached)").clicked() {
+                                    acts.push(git_act(&["switch", "--detach", t]));
+                                    ui.close_menu();
+                                }
+                                if ui.button("Copy name").clicked() {
+                                    acts.push(Act::Copy(t.clone()));
+                                    ui.close_menu();
+                                }
+                            });
+                        }
+                    }
+
+                    if !self.stashes.is_empty() {
+                        section_title(ui, "STASHES");
+                        for s in &self.stashes {
+                            let name = s.stash.clone().unwrap_or_default();
+                            let sel = self.selected_ref.as_deref() == Some(name.as_str());
+                            let r = sidebar_row(ui, 0, None, icon::ARCHIVE_BOX, FAINT, &s.subject, false, sel, &[])
+                                .on_hover_text(format!("{name} · {}\nClick to preview, right-click to apply", s.date));
+                            if r.clicked() {
+                                acts.push(Act::SelectHash(s.hash.clone(), name.clone()));
+                            }
+                            r.context_menu(|ui| stash_menu(ui, &name, acts));
+                        }
+                    }
+                    ui.add_space(8.0);
+                });
+            });
+    }
+
+    pub(super) fn profile_switcher(&self, ui: &mut egui::Ui, rect: Rect, acts: &mut Vec<Act>) {
+        let p = self.profile();
+        let resp = ui.interact(rect, Id::new("profile_switcher"), Sense::click());
+        let painter = ui.painter_at(rect);
+        if resp.hovered() {
+            painter.rect_filled(rect, CornerRadius::same(6), SIDEBAR_HOVER);
+        }
+        let cy = rect.center().y;
+        avatar(&painter, pos2(rect.left() + 12.0, cy), &p.name);
+        painter.text(pos2(rect.right() - 10.0, cy), Align2::CENTER_CENTER, icon::CARET_DOWN, FontId::proportional(11.0), FAINT);
+        let name_rect = Rect::from_min_max(pos2(rect.left() + 24.0, rect.top()), pos2(rect.right() - 18.0, rect.bottom()));
+        ui.painter_at(name_rect).text(pos2(name_rect.left(), cy), Align2::LEFT_CENTER, &p.name, bold_font(13.0), TEXT);
+
+        let popup = ui.make_persistent_id("profile_popup");
+        if resp.clicked() {
+            ui.memory_mut(|m| m.toggle_popup(popup));
+        }
+        egui::popup::popup_below_widget(ui, popup, &resp, egui::PopupCloseBehavior::CloseOnClick, |ui| {
+            ui.set_min_width(230.0);
+            ui.label(bold("PROFILES").size(11.0).color(FAINT));
+            for prof in &self.store.profiles {
+                let active = prof.id == p.id;
+                let mark = if active { icon::CHECK } else { " " };
+                let text = RichText::new(format!("{mark}   {}", prof.name)).color(TEXT);
+                if ui.add(egui::Button::new(text).frame(false)).clicked() && !active {
+                    acts.push(Act::SwitchProfile(prof.id.clone()));
+                }
+            }
+            ui.separator();
+            if ui.add(egui::Button::new(format!("{}   New profile", icon::PLUS)).frame(false)).clicked() {
+                acts.push(Act::NewProfile);
+            }
+            if ui.add(egui::Button::new(format!("{}   Manage profiles…", icon::GEAR_SIX)).frame(false)).clicked() {
+                acts.push(Act::ManageProfiles);
+            }
+        });
+        resp.on_hover_text("Switch profile");
+    }
+
+    pub(super) fn repo_tabs(&self, ctx: &egui::Context, acts: &mut Vec<Act>) {
+        let repos = &self.profile().repos;
+        if repos.is_empty() {
+            return;
+        }
+        egui::TopBottomPanel::top("repo_tabs")
+            .exact_height(38.0)
+            .frame(egui::Frame::new().fill(hex(0xF7F7F8)).inner_margin(Margin::symmetric(8, 0)).stroke(Stroke::new(1.0, BORDER)))
+            .show(ctx, |ui| {
+                ui.horizontal_centered(|ui| {
+                    ui.spacing_mut().item_spacing.x = 4.0;
+                    let current = self.repo.as_ref().map(|r| r.display().to_string());
+                    for r in repos {
+                        let name = Path::new(r).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| r.clone());
+                        let active = current.as_deref() == Some(r.as_str());
+                        let (tab, close) = repo_tab(ui, &name, active);
+                        if close {
+                            acts.push(Act::CloseRepo(r.clone()));
+                        } else if tab.clicked() && !active {
+                            acts.push(Act::SwitchRepo(r.clone()));
+                        }
+                        tab.on_hover_text(r);
+                    }
+                    let plus = icon_button(ui, icon::PLUS, false).on_hover_text("Open or clone a repository");
+                    let popup = ui.make_persistent_id("add_repo_popup");
+                    if plus.clicked() {
+                        ui.memory_mut(|m| m.toggle_popup(popup));
+                    }
+                    egui::popup::popup_below_widget(ui, popup, &plus, egui::PopupCloseBehavior::CloseOnClick, |ui| {
+                        ui.set_min_width(210.0);
+                        if ui.add(egui::Button::new(format!("{}   Open local repository…", icon::FOLDER_OPEN)).frame(false)).clicked() {
+                            acts.push(Act::Open);
+                        }
+                        if ui.add(egui::Button::new(format!("{}   Clone repository…", icon::DOWNLOAD_SIMPLE)).frame(false)).clicked() {
+                            acts.push(Act::OpenClone);
+                        }
+                    });
+                });
+            });
+    }
+
+    pub(super) fn tree_ui(&self, ui: &mut egui::Ui, t: &Tree, key: &str, depth: usize, acts: &mut Vec<Act>) {
+        for (seg, node) in &t.kids {
+            if let Some(b) = node.leaf {
+                branch_row(ui, b, seg, depth, self.selected_ref.as_deref() == Some(b.name.as_str()), acts);
+            }
+        }
+        for (seg, node) in &t.kids {
+            if node.kids.is_empty() {
+                continue;
+            }
+            let k = format!("{key}/{seg}");
+            let open = !self.collapsed.contains(&k);
+            // Top level of the remotes tree is the remote itself.
+            let ic = if key == "remote" && depth == 0 { icon::CLOUD } else { icon::FOLDER_SIMPLE };
+            if sidebar_row(ui, depth, Some(open), ic, FAINT, seg, false, false, &[]).clicked() {
+                acts.push(Act::ToggleFolder(k.clone()));
+            }
+            if open {
+                self.tree_ui(ui, node, &k, depth + 1, acts);
+            }
+        }
+    }
+}
