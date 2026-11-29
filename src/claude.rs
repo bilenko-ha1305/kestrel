@@ -3,7 +3,7 @@
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Stdio};
 use std::sync::{Arc, Mutex, mpsc};
 
 use serde_json::Value;
@@ -40,7 +40,7 @@ pub struct Opts<'a> {
 }
 
 pub fn start(o: Opts, repaint: impl Fn() + Send + 'static) -> Result<Running, String> {
-    let mut cmd = Command::new(binary());
+    let mut cmd = crate::platform::command(binary());
     cmd.current_dir(o.cwd)
         .args(["-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages"])
         .args(["--permission-mode", o.mode, "--permission-prompts", "none"])
@@ -168,7 +168,7 @@ fn result_text(content: &Value) -> String {
 /// Who `claude` is signed in as with this environment (e.g. a profile's CLAUDE_CONFIG_DIR).
 /// Ok(None) means not signed in.
 pub fn auth_status(env: &[(String, String)]) -> Result<Option<String>, String> {
-    let out = Command::new(binary())
+    let out = crate::platform::command(binary())
         .args(["auth", "status", "--json"])
         .env_remove("CLAUDECODE")
         .envs(env.iter().map(|(k, v)| (k, v)))
@@ -183,33 +183,35 @@ pub fn auth_status(env: &[(String, String)]) -> Result<Option<String>, String> {
     Ok(Some(who.unwrap_or("signed in").to_string()))
 }
 
-/// Opens Terminal on `claude auth login` for the given config folder (login is interactive).
+/// Opens a terminal on `claude auth login` for the given config folder (login is interactive).
 pub fn sign_in(config_dir: Option<&str>) -> Result<(), String> {
-    let q = |s: &str| format!("'{}'", s.replace('\'', "'\\''"));
-    let bin = q(&binary().to_string_lossy());
-    let cmd = match config_dir {
-        Some(d) => format!("CLAUDE_CONFIG_DIR={} {bin} auth login", q(d)),
-        None => format!("{bin} auth login"),
-    };
-    let script = format!("tell application \"Terminal\"\n activate\n do script \"{}\"\nend tell", cmd.replace('\\', "\\\\").replace('"', "\\\""));
-    let st = Command::new("osascript").args(["-e", &script]).status().map_err(|e| e.to_string())?;
-    if st.success() { Ok(()) } else { Err("Could not open Terminal".into()) }
+    let env: Vec<(&str, &str)> = config_dir.map(|d| ("CLAUDE_CONFIG_DIR", d)).into_iter().collect();
+    crate::platform::run_in_terminal(binary().as_os_str(), &["auth", "login"], &env)
 }
 
-/// GUI apps started from Finder don't get the shell PATH, so look in the usual places too.
+/// GUI apps started from Finder / the Start menu don't get the shell PATH, so look in the usual places too.
 fn binary() -> PathBuf {
     if let Some(p) = std::env::var_os("CLAUDE_BIN") {
         return p.into();
     }
-    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
+    let home = crate::platform::home();
+    let names: &[&str] = if cfg!(windows) { &["claude.exe", "claude.cmd"] } else { &["claude"] };
     let mut candidates: Vec<PathBuf> = std::env::var_os("PATH")
-        .map(|p| std::env::split_paths(&p).map(|d| d.join("claude")).collect())
+        .map(|p| std::env::split_paths(&p).flat_map(|d| names.iter().map(move |n| d.join(n))).collect())
         .unwrap_or_default();
-    candidates.extend([
-        home.join(".local/bin/claude"),
-        home.join(".claude/local/claude"),
-        "/opt/homebrew/bin/claude".into(),
-        "/usr/local/bin/claude".into(),
-    ]);
+    if cfg!(windows) {
+        candidates.push(home.join(".local").join("bin").join("claude.exe"));
+        if let Some(appdata) = std::env::var_os("APPDATA") {
+            candidates.push(PathBuf::from(appdata).join("npm").join("claude.cmd"));
+        }
+    } else {
+        candidates.extend([
+            home.join(".local/bin/claude"),
+            home.join(".claude/local/claude"),
+            "/opt/homebrew/bin/claude".into(),
+            "/usr/local/bin/claude".into(),
+            "/usr/bin/claude".into(),
+        ]);
+    }
     candidates.into_iter().find(|p| p.is_file()).unwrap_or_else(|| "claude".into())
 }

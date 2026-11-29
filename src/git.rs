@@ -1,7 +1,6 @@
 //! Thin wrapper over the `git` CLI.
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::Mutex;
 
 /// Extra environment for every git call: the active profile's identity and
@@ -12,8 +11,16 @@ pub fn set_profile_env(env: Vec<(String, String)>) {
     *PROFILE_ENV.lock().unwrap() = env;
 }
 
+/// Portable strftime (git on Windows has no `%-d`); leading zeros are trimmed by `tidy_date`.
+const DATE_FORMAT: &str = "--date=format-local:%b %d, %Y at %I:%M %p";
+
+/// "Nov 05, 2026 at 09:05 PM" -> "Nov 5, 2026 at 9:05 PM"
+fn tidy_date(d: &str) -> String {
+    d.split(' ').map(|w| if w.len() > 1 && w.starts_with('0') && w.as_bytes()[1].is_ascii_digit() { &w[1..] } else { w }).collect::<Vec<_>>().join(" ")
+}
+
 fn output(repo: &Path, args: &[&str], ok_codes: &[i32]) -> Result<String, String> {
-    let out = Command::new("git")
+    let out = crate::platform::command("git")
         .arg("-C")
         .arg(repo)
         .args(args)
@@ -54,7 +61,7 @@ pub fn log(repo: &Path, limit: usize) -> Result<Vec<Commit>, String> {
     let n = format!("-n{limit}");
     let out = run(
         repo,
-        &["log", "--exclude=refs/stash", "--all", "--topo-order", &n, "--date=format-local:%b %-d, %Y at %-I:%M %p", "--format=%H%x1f%P%x1f%an%x1f%ad%x1f%D%x1f%s%x1e"],
+        &["log", "--exclude=refs/stash", "--all", "--topo-order", &n, DATE_FORMAT, "--format=%H%x1f%P%x1f%an%x1f%ad%x1f%D%x1f%s%x1e"],
     )?;
     Ok(out
         .split('\x1e')
@@ -67,7 +74,7 @@ pub fn log(repo: &Path, limit: usize) -> Result<Vec<Commit>, String> {
                 hash: f[0].into(),
                 parents: f[1].split_whitespace().map(Into::into).collect(),
                 author: f[2].into(),
-                date: f[3].into(),
+                date: tidy_date(f[3]),
                 refs: if f[4].is_empty() { vec![] } else { f[4].split(", ").map(Into::into).collect() },
                 subject: f[5].trim_end().into(),
                 stash: None,
@@ -160,7 +167,7 @@ pub fn tags(repo: &Path) -> Vec<String> {
 
 /// Stashes, newest first, as graph rows hanging off the commit they were made on.
 pub fn stashes(repo: &Path) -> Vec<Commit> {
-    let out = run(repo, &["stash", "list", "--date=format-local:%b %-d, %Y at %-I:%M %p", "--format=%H%x1f%P%x1f%an%x1f%ad%x1f%s"]).unwrap_or_default();
+    let out = run(repo, &["stash", "list", DATE_FORMAT, "--format=%H%x1f%P%x1f%an%x1f%ad%x1f%s"]).unwrap_or_default();
     // Newest first, so the position is the stash index. (%gd can't be used: with
     // --date it turns into a date-based selector.)
     out.lines()
@@ -175,7 +182,7 @@ pub fn stashes(repo: &Path) -> Vec<Commit> {
                 // Only the base commit: the index/untracked parents are stash internals.
                 parents: f[1].split_whitespace().take(1).map(Into::into).collect(),
                 author: f[2].into(),
-                date: f[3].into(),
+                date: tidy_date(f[3]),
                 refs: vec![],
                 subject: f[4].into(),
                 stash: Some(format!("stash@{{{i}}}")),
@@ -273,6 +280,12 @@ mod tests {
             subject: String::new(),
             stash: None,
         }
+    }
+
+    #[test]
+    fn dates_lose_leading_zeros_only() {
+        assert_eq!(tidy_date("Nov 05, 2026 at 09:05 PM"), "Nov 5, 2026 at 9:05 PM");
+        assert_eq!(tidy_date("Nov 29, 2026 at 10:30 AM"), "Nov 29, 2026 at 10:30 AM");
     }
 
     #[test]

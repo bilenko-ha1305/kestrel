@@ -79,7 +79,8 @@ pub(super) const MAX_LANES: usize = 20;
 
 pub(super) const LOG_LIMIT: usize = 3000;
 
-pub(super) const TRAFFIC_LIGHTS_W: f32 = 78.0;
+/// Room for the macOS window buttons drawn over the content; other platforms keep a native title bar.
+pub(super) const TRAFFIC_LIGHTS_W: f32 = if cfg!(target_os = "macos") { 78.0 } else { 0.0 };
 
 pub(super) const MODELS: [(&str, &str); 5] = [("", "Default model"), ("opus", "Opus"), ("sonnet", "Sonnet"), ("haiku", "Haiku"), ("fable", "Fable")];
 
@@ -106,20 +107,50 @@ pub(super) fn bold_font(size: f32) -> FontId {
 pub(super) fn setup_fonts(ctx: &egui::Context) {
     let mut fonts = egui::FontDefinitions::default();
     egui_phosphor::add_to_fonts(&mut fonts, egui_phosphor::Variant::Regular);
-    fn add(fonts: &mut egui::FontDefinitions, name: &str, path: &str, index: u32, family: FontFamily) {
-        if let Ok(bytes) = std::fs::read(path) {
-            let mut data = egui::FontData::from_owned(bytes);
-            data.index = index;
-            fonts.font_data.insert(name.into(), data.into());
-            fonts.families.entry(family).or_default().insert(0, name.into());
+    /// Uses the first (path, face index) that exists; egui's built-in fonts otherwise.
+    fn add(fonts: &mut egui::FontDefinitions, name: &str, candidates: &[(&str, u32)], family: FontFamily) {
+        for &(path, index) in candidates {
+            if let Ok(bytes) = std::fs::read(path) {
+                let mut data = egui::FontData::from_owned(bytes);
+                data.index = index;
+                fonts.font_data.insert(name.into(), data.into());
+                fonts.families.entry(family).or_default().insert(0, name.into());
+                return;
+            }
         }
     }
-    add(&mut fonts, "sf", "/System/Library/Fonts/SFNS.ttf", 0, FontFamily::Proportional);
-    add(&mut fonts, "sf-mono", "/System/Library/Fonts/SFNSMono.ttf", 0, FontFamily::Monospace);
+    let ui = [
+        ("/System/Library/Fonts/SFNS.ttf", 0),
+        ("C:\\Windows\\Fonts\\segoeui.ttf", 0),
+        ("/usr/share/fonts/truetype/ubuntu/Ubuntu[wdth,wght].ttf", 0),
+        ("/usr/share/fonts/truetype/ubuntu/Ubuntu-R.ttf", 0),
+        ("/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf", 0),
+        ("/usr/share/fonts/noto/NotoSans-Regular.ttf", 0),
+        ("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 0),
+        ("/usr/share/fonts/TTF/DejaVuSans.ttf", 0),
+    ];
+    let mono = [
+        ("/System/Library/Fonts/SFNSMono.ttf", 0),
+        ("C:\\Windows\\Fonts\\consola.ttf", 0),
+        ("/usr/share/fonts/truetype/ubuntu/UbuntuMono-R.ttf", 0),
+        ("/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf", 0),
+        ("/usr/share/fonts/TTF/DejaVuSansMono.ttf", 0),
+    ];
+    let bold = [
+        ("/System/Library/Fonts/HelveticaNeue.ttc", 10), // Medium
+        ("C:\\Windows\\Fonts\\seguisb.ttf", 0),        // Segoe UI Semibold
+        ("/usr/share/fonts/truetype/ubuntu/Ubuntu-M.ttf", 0),
+        ("/usr/share/fonts/truetype/noto/NotoSans-Medium.ttf", 0),
+        ("/usr/share/fonts/noto/NotoSans-Medium.ttf", 0),
+        ("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 0),
+        ("/usr/share/fonts/TTF/DejaVuSans-Bold.ttf", 0),
+    ];
+    add(&mut fonts, "ui", &ui, FontFamily::Proportional);
+    add(&mut fonts, "ui-mono", &mono, FontFamily::Monospace);
     // Bold falls back to the regular stack (incl. icons) for anything it lacks.
     let regular = fonts.families[&FontFamily::Proportional].clone();
     fonts.families.insert(bold_family(), regular);
-    add(&mut fonts, "bold", "/System/Library/Fonts/HelveticaNeue.ttc", 10, bold_family());
+    add(&mut fonts, "bold", &bold, bold_family());
     // Icons also in monospace, for buttons that mix them with code text.
     fonts.families.entry(FontFamily::Monospace).or_default().push("phosphor".into());
     ctx.set_fonts(fonts);

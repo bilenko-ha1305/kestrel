@@ -255,7 +255,7 @@ impl App {
                     }
                     let signed_in = matches!(d.auth.as_ref().filter(|_| fresh), Some((_, Ok(Some(_)))));
                     let label = if signed_in { "Switch account…" } else { "Sign in…" };
-                    if ui.add(egui::Button::new(RichText::new(label).size(12.0).color(ACCENT)).frame(false)).on_hover_text("Opens Terminal to sign in; press Recheck when done").clicked() {
+                    if ui.add(egui::Button::new(RichText::new(label).size(12.0).color(ACCENT)).frame(false)).on_hover_text("Opens a terminal to sign in; press Recheck when done").clicked() {
                         let dir = self.store.profiles[i].claude.config_path();
                         if let Some(dir) = &dir {
                             let _ = std::fs::create_dir_all(dir);

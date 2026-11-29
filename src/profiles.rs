@@ -120,7 +120,7 @@ impl ClaudeSettings {
         if d.is_empty() {
             return None;
         }
-        let home = std::env::var("HOME").unwrap_or_default();
+        let home = crate::platform::home().display().to_string();
         Some(match d.strip_prefix("~/") {
             Some(rest) => format!("{home}/{rest}"),
             None if d == "~" => home,
@@ -232,7 +232,7 @@ mod tests {
         let mut p = Profile::new("t");
         assert!(!p.claude_env().iter().any(|(k, _)| k == "CLAUDE_CONFIG_DIR"));
         p.claude.config_dir = "~/.claude-work".into();
-        let home = std::env::var("HOME").unwrap();
+        let home = crate::platform::home().display().to_string();
         assert!(p.claude_env().contains(&("CLAUDE_CONFIG_DIR".into(), format!("{home}/.claude-work"))));
         p.accounts.insert(Provider::GitHub, Account { host: "github.com".into(), login: "o".into(), auth_user: String::new() });
         assert!(!p.claude_env().iter().any(|(k, _)| k.contains("TOKEN")));
@@ -250,8 +250,8 @@ mod tests {
             let mut c = Command::new("git");
             c.args(["credential", "fill"])
                 .env("GIT_TERMINAL_PROMPT", "0")
-                .env("GIT_ASKPASS", "/usr/bin/false") // never prompt during tests
-                .env("SSH_ASKPASS", "/usr/bin/false")
+                .env("GIT_ASKPASS", "") // never prompt during tests
+                .env("SSH_ASKPASS", "")
                 .envs(env.iter().map(|(k, v)| (k, v)))
                 .stdin(std::process::Stdio::piped())
                 .stdout(std::process::Stdio::piped())

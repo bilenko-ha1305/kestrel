@@ -338,7 +338,7 @@ impl App {
     }
 
     fn open_clone_dialog(&mut self, ctx: &egui::Context) {
-        let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/"));
+        let home = crate::platform::home();
         let parent = ["Developer", "Projects", "Code"].iter().map(|d| home.join(d)).find(|d| d.is_dir()).unwrap_or(home);
         let p = self.profile();
         let creds: Vec<api::Creds> = p

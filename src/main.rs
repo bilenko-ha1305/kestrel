@@ -1,8 +1,12 @@
+// Release builds on Windows are GUI programs: no console window behind the app.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 mod api;
 mod app;
 mod claude;
 mod git;
 mod graph;
+mod platform;
 mod profiles;
 
 use eframe::egui;
@@ -22,6 +26,7 @@ fn main() -> eframe::Result<()> {
     let opts = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("Kestrel")
+            .with_app_id("kestrel") // Linux: matches kestrel.desktop so docks show the icon
             .with_icon(std::sync::Arc::new(
                 eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon.png")).expect("bundled icon is a valid PNG"),
             ))

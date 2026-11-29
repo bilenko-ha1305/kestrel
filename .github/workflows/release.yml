@@ -1,6 +1,6 @@
 name: Release
 
-# Push a tag like v0.2.0 to build the macOS app and publish a GitHub Release.
+# Push a tag like v0.2.0 to build Kestrel for macOS, Linux and Windows and publish a GitHub Release.
 on:
   push:
     tags: ["v*"]
@@ -13,30 +13,81 @@ on:
 permissions:
   contents: write
 
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
+
 jobs:
-  release:
-    runs-on: macos-latest
-    env:
-      TAG: ${{ inputs.tag || github.ref_name }}
+  build:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Universal: runs on Apple Silicon and Intel Macs.
+          - name: macOS
+            os: macos-latest
+            targets: aarch64-apple-darwin, x86_64-apple-darwin
+            package: UNIVERSAL=1 scripts/bundle-macos.sh "$TAG"
+          # 22.04 so the binary runs on distros with older glibc too.
+          - name: Linux
+            os: ubuntu-22.04
+            targets: ""
+            package: scripts/package-linux.sh "$TAG"
+          - name: Windows
+            os: windows-latest
+            targets: ""
+            package: pwsh scripts/package-windows.ps1 -Version "$TAG"
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ env.TAG }}
+      - name: Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libgtk-3-dev libdbus-1-dev libxkbcommon-dev \
+            libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-apple-darwin, x86_64-apple-darwin
+          targets: ${{ matrix.targets }}
       - uses: Swatinem/rust-cache@v2
       - name: Test
         run: cargo test --locked
-      - name: Build universal app
-        run: UNIVERSAL=1 scripts/bundle-macos.sh "$TAG"
+      - name: Package
+        shell: bash
+        run: ${{ matrix.package }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.name }}
+          path: |
+            dist/*.zip
+            dist/*.tar.gz
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
+          ls -l dist
+          cat > notes.md <<'NOTES'
+          ## Install
+          - **macOS** (Apple Silicon and Intel): unzip and move Kestrel.app to Applications. The build is not notarized: on first launch right-click → Open, or run `xattr -dr com.apple.quarantine /Applications/Kestrel.app`.
+          - **Windows** (x64): unzip and run Kestrel.exe. SmartScreen may warn because the build is unsigned: More info → Run anyway.
+          - **Linux** (x64): extract and run `./install.sh`, or run `./kestrel` directly. Saving tokens needs GNOME Keyring or KWallet.
+
+          Kestrel needs git installed, and the Claude Code CLI for the chat.
+          NOTES
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/*.zip --clobber
+            gh release upload "$TAG" dist/* --clobber
           else
-            gh release create "$TAG" dist/*.zip --title "Kestrel $TAG" --generate-notes \
-              --notes "Unsigned build: on first launch right-click the app → Open, or run \`xattr -dr com.apple.quarantine \"/Applications/Kestrel.app\"\`."
+            gh release create "$TAG" dist/* --title "Kestrel $TAG" --notes-file notes.md --generate-notes
           fi
