@@ -153,6 +153,8 @@ enum Act {
     /// Put text in the chat box (and focus it) without sending.
     Prefill(String),
     OpenFile(PathBuf),
+    /// Open the before/after viewer for the selected image.
+    OpenImage,
 }
 
 fn git_act(args: &[&str]) -> Act {
@@ -185,6 +187,8 @@ pub struct App {
     diff_width: usize,
     /// Before / after pictures when the selected file is an image.
     image_preview: Option<ImagePreview>,
+    /// Full-size before/after viewer, open over the window.
+    image_viewer: Option<image_view::Viewer>,
     commit_msg: String,
     new_branch: String,
     filter: String,
@@ -245,6 +249,7 @@ impl App {
             diff: vec![],
             diff_width: 0,
             image_preview: None,
+            image_viewer: None,
             commit_msg: String::new(),
             new_branch: String::new(),
             filter: String::new(),
@@ -350,6 +355,7 @@ impl App {
         self.commit_files.clear();
         self.diff_source = None;
         self.image_preview = None;
+        self.image_viewer = None;
         self.diff.clear();
         self.filter.clear();
     }
@@ -505,6 +511,7 @@ impl App {
                 self.err(e);
             }
         }
+        self.image_viewer = None;
         self.image_preview = image_view::is_image(src.path()).then(|| {
             let (before, after) = git::file_versions(&repo, &src);
             ImagePreview::load(&self.ctx, before, after)
@@ -528,6 +535,7 @@ impl App {
                 self.diff.clear();
                 self.diff_source = None;
         self.image_preview = None;
+        self.image_viewer = None;
             }
         }
     }
@@ -559,6 +567,7 @@ impl App {
                 self.diff.clear();
                 self.diff_source = None;
         self.image_preview = None;
+        self.image_viewer = None;
             }
         }
     }
@@ -862,6 +871,11 @@ impl App {
                 self.chat_open = true;
                 ctx.memory_mut(|m| m.request_focus(Id::new("chat_input")));
             }
+            Act::OpenImage => {
+                if self.image_preview.is_some() {
+                    self.image_viewer = Some(image_view::Viewer::new());
+                }
+            }
             Act::OpenFile(p) => {
                 if !p.exists() {
                     self.err(format!("{} not found", p.display()));
@@ -918,6 +932,11 @@ impl eframe::App for App {
             self.graph_panel(ctx, &mut acts, scroll_to);
         }
         self.dialogs(ctx, &mut acts);
+        if let (Some(v), Some(p), Some(src)) = (&mut self.image_viewer, &self.image_preview, &self.diff_source) {
+            if !image_view::viewer(ctx, v, p, src.path()) {
+                self.image_viewer = None;
+            }
+        }
         self.toast(ctx);
         for a in acts {
             self.apply(a, ctx);

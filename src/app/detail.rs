@@ -145,7 +145,7 @@ impl App {
                     }
                 });
             });
-        egui::CentralPanel::default().frame(egui::Frame::new()).show_inside(ui, |ui| self.diff_view(ui));
+        egui::CentralPanel::default().frame(egui::Frame::new()).show_inside(ui, |ui| self.diff_view(ui, acts));
     }
 
     pub(super) fn working_view(&mut self, ui: &mut egui::Ui, acts: &mut Vec<Act>) {
@@ -231,10 +231,10 @@ impl App {
                     }
                 });
             });
-        egui::CentralPanel::default().frame(egui::Frame::new()).show_inside(ui, |ui| self.diff_view(ui));
+        egui::CentralPanel::default().frame(egui::Frame::new()).show_inside(ui, |ui| self.diff_view(ui, acts));
     }
 
-    pub(super) fn diff_view(&self, ui: &mut egui::Ui) {
+    pub(super) fn diff_view(&self, ui: &mut egui::Ui, acts: &mut Vec<Act>) {
         let Some(src) = &self.diff_source else { return };
         egui::Frame::new().inner_margin(Margin::symmetric(14, 9)).show(ui, |ui| {
             ui.set_width(ui.available_width());
@@ -258,7 +258,9 @@ impl App {
         let sep = ui.cursor().min.y;
         ui.painter().hline(ui.max_rect().x_range(), sep, Stroke::new(1.0_f32, BORDER));
         if let Some(p) = &self.image_preview {
-            image_view::show(ui, p);
+            if image_view::show(ui, p) {
+                acts.push(Act::OpenImage);
+            }
             return;
         }
         if self.diff.is_empty() {
