@@ -1,0 +1,86 @@
+---
+title: User guide
+type: guide
+---
+# User guide
+
+Kestrel is a desktop git client with Claude Code built in. It runs on macOS, Windows and Linux.
+
+## Requirements
+
+- **git** on your `PATH`.
+- **Claude Code CLI** (`claude`) for the chat panel. Kestrel finds it on `PATH`, in `~/.local/bin`,
+  `~/.claude/local`, Homebrew and npm locations, or wherever `CLAUDE_BIN` points.
+
+## The window
+
+| Area | What it does |
+|---|---|
+| **Sidebar** (left) | Profile switcher, local branches, remotes, worktrees, tags and stashes |
+| **Toolbar** (top) | Fetch, Pull (fast-forward only), Push (with an "ahead" badge), Stash, Branch, commit filter, Claude toggle |
+| **Repo tabs** | The profile's open repositories, the **+** to open or clone one, and the **History / Docs** switch |
+| **Center** | The commit graph (History) or the docs graph (Docs) |
+| **Bottom panel** | Commit details and diffs, or the working copy (stage and commit), or the doc reader |
+| **Claude panel** (right) | Chat with Claude Code running in the open repository |
+
+Drop a folder onto the window to open it as a repository.
+
+## History
+
+- The graph shows every branch, with ref badges, author, short hash and date. Stashes appear as side
+  branches off the commit they were made on.
+- **Click a commit** to see its files and diffs in the **Changes** tab.
+- **Click a branch, tag or stash in the sidebar** to jump to it: the row is centered, flashes, and
+  its changes open in the bottom panel.
+- **Right-click a commit** to copy its hash, check it out (detached), cherry-pick it onto the current
+  branch, revert it, or have Claude explain it. The commit header in the bottom panel has **Explain** too.
+- **Right-click a branch** to check it out, merge it, delete it (only if merged), or copy its name.
+- **Right-click a stash** to apply, pop or drop it. Its header in the bottom panel has Apply and Pop too.
+- The filter box in the toolbar filters commits by message, author or hash prefix.
+
+## Committing
+
+The **Commit** tab lists unstaged and staged files. Click a file to see its diff, stage or unstage it
+(one at a time or all), write a message and commit.
+
+- **Write message** asks Claude (Haiku, read-only) to draft a commit message from the staged diff.
+- **Ask Claude to review** has Claude review the uncommitted changes, most important problems first,
+  without editing anything.
+
+## Claude Code
+
+The chat runs `claude` in the open repository and streams its answer, tool calls and results. Each
+repository keeps its own conversation, per profile, and the session resumes across messages.
+
+- **Model** and **permission mode** are chosen under the input box. The mode decides what Claude may
+  do without asking: *Accept edits*, *Auto*, *Plan* (read-only) or *Bypass permissions*.
+- **Enter** sends; **Shift+Enter** adds a new line. The square button stops a running answer.
+
+## Profiles
+
+A profile is a separate working identity, for example *Personal* and *Work*. Open **Manage profiles…** from the
+profile switcher. Each profile has:
+
+- **Its own open repositories.** Switching profiles switches the repo tabs.
+- **A commit identity** (name and email). Leave empty to use your git config.
+- **Claude Code settings:** a config folder (`CLAUDE_CONFIG_DIR`) with its own sign-in, settings, MCP
+  servers and chat history, plus a default model and permission mode. **Sign in…** opens a terminal
+  for `claude auth login`. Leave the folder empty to use your normal Claude Code setup.
+- **GitHub, GitLab and Bitbucket accounts.** Kestrel checks the token, stores it in the OS credential store
+  (Keychain, Windows Credential Manager, or Secret Service on Linux) and uses it for HTTPS fetch, pull,
+  push and clone on that host only. **Clone repository…** lists the account's repositories.
+  Self-hosted GitHub Enterprise and GitLab work by changing the host.
+
+Tokens never reach Claude: it only gets the profile's commit identity and config folder.
+
+## Docs
+
+The **Docs** view shows the repository's specs, documentation and tasks, and how they depend on each
+other. See [Docs view](docs-view.md) for what it reads and how to write files it understands.
+
+## Where Kestrel keeps data
+
+| | macOS | Windows | Linux |
+|---|---|---|---|
+| Settings (profiles, open repos) | `~/Library/Application Support/Kestrel` | `%APPDATA%\Kestrel\data` | `~/.local/share/kestrel` |
+| Tokens | Keychain, service `ai-git-app` | Credential Manager | Secret Service (GNOME Keyring, KWallet) |
