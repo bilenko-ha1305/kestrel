@@ -249,6 +249,32 @@ pub fn diff(repo: &Path, src: &DiffSource) -> Result<String, String> {
     }
 }
 
+/// Raw stdout of a git command, if it succeeds (file contents may not be UTF-8).
+fn bytes(repo: &Path, args: &[&str]) -> Option<Vec<u8>> {
+    let out = crate::platform::command("git")
+        .arg("-C")
+        .arg(repo)
+        .args(args)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .envs(PROFILE_ENV.lock().unwrap().iter().map(|(k, v)| (k, v)))
+        .output()
+        .ok()?;
+    out.status.success().then_some(out.stdout)
+}
+
+/// The file's contents before and after the change; `None` where it doesn't exist
+/// (added, deleted, or renamed from another path).
+pub fn file_versions(repo: &Path, src: &DiffSource) -> (Option<Vec<u8>>, Option<Vec<u8>>) {
+    let blob = |spec: String| bytes(repo, &["cat-file", "blob", &spec]);
+    let worktree = |p: &str| std::fs::read(repo.join(p)).ok();
+    match src {
+        DiffSource::Unstaged { path, untracked: true } => (None, worktree(path)),
+        DiffSource::Unstaged { path, .. } => (blob(format!(":{path}")), worktree(path)),
+        DiffSource::Staged(path) => (blob(format!("HEAD:{path}")), blob(format!(":{path}"))),
+        DiffSource::Commit { hash, path } => (blob(format!("{hash}^:{path}")), blob(format!("{hash}:{path}"))),
+    }
+}
+
 /// Files changed in a commit as (status letter, path).
 pub fn commit_files(repo: &Path, hash: &str) -> Result<Vec<(char, String)>, String> {
     let out = run(repo, &["show", "--format=", "--name-status", "--diff-merges=first-parent", "-z", hash])?;
@@ -269,6 +295,46 @@ pub fn commit_files(repo: &Path, hash: &str) -> Result<Vec<(char, String)>, Stri
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Before/after bytes for every kind of change, from a real repository.
+    #[test]
+    fn file_versions_for_each_change_kind() {
+        let dir = std::env::temp_dir().join(format!("kestrel-versions-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let git = |args: &[&str]| {
+            let st = std::process::Command::new("git")
+                .arg("-C")
+                .arg(&dir)
+                .args(["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"])
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(st.status.success(), "{}", String::from_utf8_lossy(&st.stderr));
+            String::from_utf8_lossy(&st.stdout).trim().to_string()
+        };
+        let write = |name: &str, b: &[u8]| std::fs::write(dir.join(name), b).unwrap();
+        let v = |b: &[u8]| Some(b.to_vec());
+        git(&["init", "-q"]);
+        write("a.png", b"\x89v1");
+        git(&["add", "a.png"]);
+        git(&["commit", "-qm", "one"]);
+        write("a.png", b"\x89v2");
+        git(&["add", "a.png"]);
+        assert_eq!(file_versions(&dir, &DiffSource::Staged("a.png".into())), (v(b"\x89v1"), v(b"\x89v2")));
+        git(&["commit", "-qm", "two"]);
+        let head = git(&["rev-parse", "HEAD"]);
+        let first = git(&["rev-parse", "HEAD^"]);
+        assert_eq!(file_versions(&dir, &DiffSource::Commit { hash: head, path: "a.png".into() }), (v(b"\x89v1"), v(b"\x89v2")));
+        assert_eq!(file_versions(&dir, &DiffSource::Commit { hash: first, path: "a.png".into() }), (None, v(b"\x89v1")), "root commit adds it");
+        write("a.png", b"\x89v3");
+        assert_eq!(file_versions(&dir, &DiffSource::Unstaged { path: "a.png".into(), untracked: false }), (v(b"\x89v2"), v(b"\x89v3")));
+        write("new.png", b"\x89n");
+        assert_eq!(file_versions(&dir, &DiffSource::Unstaged { path: "new.png".into(), untracked: true }), (None, v(b"\x89n")));
+        std::fs::remove_file(dir.join("a.png")).unwrap();
+        assert_eq!(file_versions(&dir, &DiffSource::Unstaged { path: "a.png".into(), untracked: false }), (v(b"\x89v2"), None), "deleted");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     fn c(hash: &str, parents: &[&str]) -> Commit {
         Commit {

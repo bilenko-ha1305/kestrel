@@ -239,7 +239,8 @@ impl App {
         egui::Frame::new().inner_margin(Margin::symmetric(14, 9)).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
-                ui.label(RichText::new(icon::FILE_TEXT).size(14.0).color(FAINT));
+                let ic = if self.image_preview.is_some() { icon::IMAGE } else { icon::FILE_TEXT };
+                ui.label(RichText::new(ic).size(14.0).color(FAINT));
                 ui.label(RichText::new(src.path()).monospace().size(12.5).color(TEXT));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     let tag = match src {
@@ -256,6 +257,10 @@ impl App {
         });
         let sep = ui.cursor().min.y;
         ui.painter().hline(ui.max_rect().x_range(), sep, Stroke::new(1.0_f32, BORDER));
+        if let Some(p) = &self.image_preview {
+            image_view::show(ui, p);
+            return;
+        }
         if self.diff.is_empty() {
             ui.add_space(16.0);
             ui.label(RichText::new("   No changes to show").color(MUTED));

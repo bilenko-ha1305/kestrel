@@ -30,6 +30,8 @@ Drop a folder onto the window to open it as a repository.
 - The graph shows every branch, with ref badges, author, short hash and date. Stashes appear as side
   branches off the commit they were made on.
 - **Click a commit** to see its files and diffs in the **Changes** tab.
+- **Images** (PNG, JPEG, GIF, WebP, BMP, ICO, TIFF) show as pictures instead of a diff: *Before* and
+  *After* side by side, with size and dimensions. This works in the Commit tab too.
 - **Click a branch, tag or stash in the sidebar** to jump to it: the row is centered, flashes, and
   its changes open in the bottom panel.
 - **Right-click a commit** to copy its hash, check it out (detached), cherry-pick it onto the current

@@ -23,6 +23,7 @@ mod graph_view;
 mod detail;
 mod widgets;
 mod docs_view;
+mod image_view;
 
 use theme::*;
 use sidebar::*;
@@ -30,6 +31,7 @@ use graph_view::*;
 use detail::*;
 use widgets::*;
 use docs_view::DocsState;
+use image_view::ImagePreview;
 
 // ---------- state ----------
 
@@ -181,6 +183,8 @@ pub struct App {
     diff_source: Option<DiffSource>,
     diff: Vec<DiffLine>,
     diff_width: usize,
+    /// Before / after pictures when the selected file is an image.
+    image_preview: Option<ImagePreview>,
     commit_msg: String,
     new_branch: String,
     filter: String,
@@ -210,6 +214,8 @@ pub struct App {
     view: View,
     /// Docs of the open repo, scanned the first time the Docs view is shown.
     docs: Option<DocsState>,
+    /// For creating textures outside of drawing code (image previews).
+    ctx: egui::Context,
 }
 
 impl App {
@@ -238,6 +244,7 @@ impl App {
             diff_source: None,
             diff: vec![],
             diff_width: 0,
+            image_preview: None,
             commit_msg: String::new(),
             new_branch: String::new(),
             filter: String::new(),
@@ -263,6 +270,7 @@ impl App {
             dialog: None,
             view: View::History,
             docs: None,
+            ctx: cc.egui_ctx.clone(),
         };
         let mut store: Store = cc
             .storage
@@ -341,6 +349,7 @@ impl App {
         self.commit_body.clear();
         self.commit_files.clear();
         self.diff_source = None;
+        self.image_preview = None;
         self.diff.clear();
         self.filter.clear();
     }
@@ -485,8 +494,8 @@ impl App {
     }
 
     fn load_diff(&mut self, src: DiffSource) {
-        let Some(repo) = &self.repo else { return };
-        match git::diff(repo, &src) {
+        let Some(repo) = self.repo.clone() else { return };
+        match git::diff(&repo, &src) {
             Ok(text) => {
                 self.diff = parse_diff(&text);
                 self.diff_width = self.diff.iter().map(|l| l.text.chars().count()).max().unwrap_or(0);
@@ -496,6 +505,10 @@ impl App {
                 self.err(e);
             }
         }
+        self.image_preview = image_view::is_image(src.path()).then(|| {
+            let (before, after) = git::file_versions(&repo, &src);
+            ImagePreview::load(&self.ctx, before, after)
+        });
         self.diff_source = Some(src);
     }
 
@@ -514,6 +527,7 @@ impl App {
             None => {
                 self.diff.clear();
                 self.diff_source = None;
+        self.image_preview = None;
             }
         }
     }
@@ -544,6 +558,7 @@ impl App {
             None => {
                 self.diff.clear();
                 self.diff_source = None;
+        self.image_preview = None;
             }
         }
     }
