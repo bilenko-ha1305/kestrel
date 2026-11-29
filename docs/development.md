@@ -51,6 +51,13 @@ docs/           this documentation
 - **Tests** sit next to the code (`#[cfg(test)]`). Parsing and layout logic is kept UI-free so it can be
   tested.
 
+## Claude Code setup
+
+`.claude/settings.json` enables the [ponytail](https://github.com/DietrichGebert/ponytail) plugin for
+everyone working in this repo (Claude Code asks to install it on first open). Project skills live in
+`.claude/skills/`: `kestrel-check`, `kestrel-ui-snapshot`, `kestrel-ci-failure`, `kestrel-release`,
+`kestrel-icons` and the vendored `ui-ux-pro-max`. `CLAUDE.md` has the rules Claude follows here.
+
 ## Checking UI changes
 
 Screenshots of the running app may be unavailable (for example without screen-recording permission).

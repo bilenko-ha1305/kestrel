@@ -24,3 +24,7 @@ Desktop git client with Claude Code built in. Rust + egui/eframe 0.31, one binar
 - `kestrel-release`: to publish a version.
 - `kestrel-icons`: to change the logo.
 - `ui-ux-pro-max`: design guidance for new UI.
+
+Plugin `ponytail` (enabled in `.claude/settings.json`): smallest change that fully solves the task;
+`ponytail-review` before committing larger changes, `ponytail-audit` for whole-repo checks,
+`ponytail-debt` to list `shortcut:` comments.

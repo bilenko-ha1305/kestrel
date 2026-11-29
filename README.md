@@ -53,3 +53,8 @@ The Rust version is pinned in `rust-toolchain.toml`. On Linux, install the packa
 | `kestrel-release` | Bump the version and publish a release |
 | `kestrel-icons` | Change the logo and regenerate the app icons |
 | `ui-ux-pro-max` | UI/UX design guidance (third-party, MIT, see its `LICENSE`) |
+
+The project also enables the [ponytail](https://github.com/DietrichGebert/ponytail) plugin
+(`.claude/settings.json`; Claude Code offers to install it when you open the repo). It keeps changes
+minimal and adds `ponytail-review` (review a change), `ponytail-audit` (audit the repo) and
+`ponytail-debt` (list deferred shortcuts).
