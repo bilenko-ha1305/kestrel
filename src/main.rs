@@ -22,6 +22,9 @@ fn main() -> eframe::Result<()> {
     let opts = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("Kestrel")
+            .with_icon(std::sync::Arc::new(
+                eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon.png")).expect("bundled icon is a valid PNG"),
+            ))
             .with_inner_size([1440.0, 900.0])
             .with_min_inner_size([960.0, 600.0])
             // macOS: content runs under a hidden titlebar; traffic lights float over the sidebar.
