@@ -1,31 +1,26 @@
-name: CI
+name: Tests
 
+# Lint and test on every push to the main branch (and on pull requests into it).
 on:
   push:
-    branches: ["**"]
+    branches: [main, master]
   pull_request:
+    branches: [main, master]
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: tests-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  check:
+  test:
     name: ${{ matrix.name }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - name: macOS
-            os: macos-latest
-            package: scripts/bundle-macos.sh
-          # 22.04 so the binary runs on distros with older glibc too.
-          - name: Linux
-            os: ubuntu-22.04
-            package: scripts/package-linux.sh
-          - name: Windows
-            os: windows-latest
-            package: pwsh scripts/package-windows.ps1
+          - { name: macOS, os: macos-latest }
+          - { name: Linux, os: ubuntu-22.04 }
+          - { name: Windows, os: windows-latest }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -42,13 +37,3 @@ jobs:
         run: cargo clippy --locked --all-targets -- -D warnings
       - name: Test
         run: cargo test --locked
-      - name: Package
-        shell: bash
-        run: ${{ matrix.package }}
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Kestrel-${{ matrix.name }}
-          path: |
-            dist/*.zip
-            dist/*.tar.gz
-          retention-days: 7

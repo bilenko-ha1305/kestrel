@@ -1,26 +1,44 @@
 name: Release
 
-# Push a tag like v0.2.0 to build Kestrel for macOS, Linux and Windows and publish a GitHub Release.
+# Push to the `release` branch (or release/...) to publish v<version from Cargo.toml>
+# for macOS, Linux and Windows. Bump the version in Cargo.toml for each new release.
 on:
   push:
-    tags: ["v*"]
+    branches: [release, "release/**"]
   workflow_dispatch:
-    inputs:
-      tag:
-        description: "Existing tag to (re)build, e.g. v0.2.0"
-        required: true
 
 permissions:
   contents: write
 
-env:
-  TAG: ${{ inputs.tag || github.ref_name }}
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.v.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          tag="v$version"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "::error::$tag is already released. Bump the version in Cargo.toml (and Cargo.lock) to release again."
+            exit 1
+          fi
+          echo "Releasing $tag"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: version
     name: ${{ matrix.name }}
     strategy:
-      fail-fast: false
+      fail-fast: true
       matrix:
         include:
           # Universal: runs on Apple Silicon and Intel Macs.
@@ -38,10 +56,10 @@ jobs:
             targets: ""
             package: pwsh scripts/package-windows.ps1 -Version "$TAG"
     runs-on: ${{ matrix.os }}
+    env:
+      TAG: ${{ needs.version.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: ${{ env.TAG }}
       - name: Linux build dependencies
         if: runner.os == 'Linux'
         run: |
@@ -67,8 +85,10 @@ jobs:
             dist/*.tar.gz
 
   publish:
-    needs: build
+    needs: [version, build]
     runs-on: ubuntu-latest
+    env:
+      TAG: ${{ needs.version.outputs.tag }}
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -88,8 +108,6 @@ jobs:
 
           Kestrel needs git installed, and the Claude Code CLI for the chat.
           NOTES
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/* --clobber
-          else
-            gh release create "$TAG" dist/* --title "Kestrel $TAG" --notes-file notes.md --generate-notes
-          fi
+          # Creates the tag on the pushed commit.
+          gh release create "$TAG" dist/* --target "$GITHUB_SHA" --title "Kestrel $TAG" \
+            --notes-file notes.md --generate-notes
