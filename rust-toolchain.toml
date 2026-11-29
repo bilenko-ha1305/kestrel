@@ -1,0 +1,6 @@
+# One Rust version for local builds and CI, so new compiler/clippy lints arrive
+# when this is bumped on purpose, not on whatever day CI picks up a new stable.
+[toolchain]
+channel = "1.100.1"
+components = ["clippy"]
+profile = "minimal"

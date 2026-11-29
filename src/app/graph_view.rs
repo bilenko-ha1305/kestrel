@@ -8,10 +8,10 @@ pub(super) fn badge(p: &egui::Painter, x: f32, cy: f32, label: &str, ic: Option<
     let g = p.layout_no_wrap(label.to_string(), bold_font(12.0), fg);
     let lead = if ic.is_some() { 24.0 } else if dot { 16.0 } else { 7.0 };
     let r = Rect::from_min_size(pos2(x, cy - 10.0), vec2(lead + g.size().x + 7.0, 20.0));
-    p.rect(r, CornerRadius::same(5), fill, Stroke::new(1.0, stroke), StrokeKind::Inside);
+    p.rect(r, CornerRadius::same(5), fill, Stroke::new(1.0_f32, stroke), StrokeKind::Inside);
     if let Some(ic) = ic {
         p.text(pos2(r.left() + 10.0, cy), Align2::CENTER_CENTER, ic, FontId::proportional(12.0), fg);
-        p.vline(r.left() + 19.5, r.y_range().shrink(3.0), Stroke::new(1.0, stroke));
+        p.vline(r.left() + 19.5, r.y_range().shrink(3.0), Stroke::new(1.0_f32, stroke));
     } else if dot {
         p.circle_filled(pos2(r.left() + 8.5, cy), 3.5, ORANGE);
     }
@@ -28,7 +28,7 @@ pub(super) fn avatar(p: &egui::Painter, c: egui::Pos2, name: &str) {
 }
 
 pub(super) fn edge(p: &egui::Painter, a: egui::Pos2, b: egui::Pos2, color: Color32) {
-    let stroke = Stroke::new(1.8, color);
+    let stroke = Stroke::new(1.8_f32, color);
     if (a.x - b.x).abs() < 0.5 {
         p.line_segment([a, b], stroke);
     } else {
@@ -119,7 +119,7 @@ impl App {
         }
         let cy = rect.center().y;
         let node = pos2(rect.left() + 6.0 + LANE_W * 0.5, cy);
-        p.circle(node, 4.5, BG, Stroke::new(1.8, ACCENT));
+        p.circle(node, 4.5, BG, Stroke::new(1.8_f32, ACCENT));
         let n = self.changes_count();
         let text = format!("Working Changes ({n} modified)");
         p.text(pos2(rect.left() + self.graph_width() + 6.0, cy), Align2::LEFT_CENTER, text, bold_font(13.5), TEXT);
@@ -165,11 +165,11 @@ impl App {
             let node = pos2(x(row.col), cy);
             if c.stash.is_some() {
                 let sq = Rect::from_center_size(node, vec2(9.0, 9.0));
-                gp.rect(sq, CornerRadius::same(2), BG, Stroke::new(1.6, FAINT), StrokeKind::Inside);
+                gp.rect(sq, CornerRadius::same(2), BG, Stroke::new(1.6_f32, FAINT), StrokeKind::Inside);
             } else if c.parents.len() > 1 {
-                gp.circle(node, 3.5, BG, Stroke::new(1.8, lane_color(row.col)));
+                gp.circle(node, 3.5, BG, Stroke::new(1.8_f32, lane_color(row.col)));
             } else {
-                gp.circle(node, 4.5, lane_color(row.col), Stroke::new(1.5, BG));
+                gp.circle(node, 4.5, lane_color(row.col), Stroke::new(1.5_f32, BG));
             }
         }
 

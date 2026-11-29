@@ -8,7 +8,7 @@ pub(super) fn repo_tab(ui: &mut egui::Ui, name: &str, active: bool) -> (Response
     let (rect, resp) = ui.allocate_exact_size(vec2(galley.size().x + 64.0, 28.0), Sense::click());
     let p = ui.painter();
     if active {
-        p.rect(rect, CornerRadius::same(7), BG, Stroke::new(1.0, BORDER), StrokeKind::Inside);
+        p.rect(rect, CornerRadius::same(7), BG, Stroke::new(1.0_f32, BORDER), StrokeKind::Inside);
     } else if resp.hovered() {
         p.rect_filled(rect, CornerRadius::same(7), SURFACE_HI);
     }
@@ -104,12 +104,12 @@ pub(super) fn tool_button(ui: &mut egui::Ui, rect: Rect, label: &str, ic: &str, 
         let t = ui.input(|i| i.time) as f32;
         let a = t * 6.0;
         let r = 6.0;
-        p.circle_stroke(icon_pos, r, Stroke::new(1.6, BORDER));
+        p.circle_stroke(icon_pos, r, Stroke::new(1.6_f32, BORDER));
         let pts: Vec<_> = (0..12).map(|k| {
             let ang = a + k as f32 * 0.13;
             icon_pos + vec2(ang.cos(), ang.sin()) * r
         }).collect();
-        p.add(egui::Shape::line(pts, Stroke::new(1.6, ACCENT)));
+        p.add(egui::Shape::line(pts, Stroke::new(1.6_f32, ACCENT)));
         ui.ctx().request_repaint();
     } else {
         p.text(icon_pos, Align2::CENTER_CENTER, ic, FontId::proportional(19.0), color);

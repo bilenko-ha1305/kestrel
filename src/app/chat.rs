@@ -59,7 +59,7 @@ pub(super) fn markdownish(ui: &mut egui::Ui, text: &str) {
             return;
         }
         if code {
-            egui::Frame::new().fill(CODE_BG).stroke(Stroke::new(1.0, BORDER)).corner_radius(8).inner_margin(10).show(ui, |ui| {
+            egui::Frame::new().fill(CODE_BG).stroke(Stroke::new(1.0_f32, BORDER)).corner_radius(8).inner_margin(10).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.label(RichText::new(t).monospace().size(12.0).color(TEXT));
             });
@@ -86,11 +86,11 @@ impl App {
             .resizable(true)
             .default_width(420.0)
             .min_width(320.0)
-            .frame(egui::Frame::new().fill(BG).stroke(Stroke::new(1.0, BORDER)))
+            .frame(egui::Frame::new().fill(BG).stroke(Stroke::new(1.0_f32, BORDER)))
             .show(ctx, |ui| {
                 egui::TopBottomPanel::top("chat_head")
                     .exact_height(TOOLBAR_H)
-                    .frame(egui::Frame::new().inner_margin(Margin::symmetric(14, 0)).stroke(Stroke::new(1.0, BORDER)))
+                    .frame(egui::Frame::new().inner_margin(Margin::symmetric(14, 0)).stroke(Stroke::new(1.0_f32, BORDER)))
                     .show_inside(ui, |ui| {
                         drag_window(ui, ui.max_rect(), "chat_drag");
                         ui.horizontal_centered(|ui| {
@@ -116,7 +116,7 @@ impl App {
                 egui::TopBottomPanel::bottom("chat_input").frame(egui::Frame::new().inner_margin(12)).show_inside(ui, |ui| {
                     egui::Frame::new()
                         .fill(BG)
-                        .stroke(Stroke::new(1.0, BORDER_STRONG))
+                        .stroke(Stroke::new(1.0_f32, BORDER_STRONG))
                         .corner_radius(10)
                         .inner_margin(Margin::symmetric(10, 8))
                         .show(ui, |ui| {

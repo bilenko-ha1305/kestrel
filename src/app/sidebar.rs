@@ -258,7 +258,7 @@ impl App {
         }
         egui::TopBottomPanel::top("repo_tabs")
             .exact_height(38.0)
-            .frame(egui::Frame::new().fill(hex(0xF7F7F8)).inner_margin(Margin::symmetric(8, 0)).stroke(Stroke::new(1.0, BORDER)))
+            .frame(egui::Frame::new().fill(hex(0xF7F7F8)).inner_margin(Margin::symmetric(8, 0)).stroke(Stroke::new(1.0_f32, BORDER)))
             .show(ctx, |ui| {
                 ui.horizontal_centered(|ui| {
                     ui.spacing_mut().item_spacing.x = 4.0;

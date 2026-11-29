@@ -13,7 +13,7 @@ pub(super) fn provider_icon(p: Provider) -> &'static str {
 pub(super) fn dialog_frame() -> egui::Frame {
     egui::Frame::new()
         .fill(BG)
-        .stroke(Stroke::new(1.0, BORDER))
+        .stroke(Stroke::new(1.0_f32, BORDER))
         .corner_radius(12)
         .inner_margin(20)
         .shadow(egui::Shadow { offset: [0, 10], blur: 40, spread: 0, color: Color32::from_black_alpha(40) })
@@ -229,7 +229,7 @@ impl App {
             });
             d.auth_rx = Some((key.clone(), rx));
         }
-        egui::Frame::new().stroke(Stroke::new(1.0, BORDER)).corner_radius(8).inner_margin(10).show(ui, |ui| {
+        egui::Frame::new().stroke(Stroke::new(1.0_f32, BORDER)).corner_radius(8).inner_margin(10).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
                 ui.label(RichText::new(icon::SPARKLE).size(17.0).color(TEXT));
@@ -293,7 +293,7 @@ impl App {
         let pid = self.store.profiles[i].id.clone();
         let acct = self.store.profiles[i].accounts.get(&prov).cloned();
         let busy = matches!(&d.verifying, Some((p, _)) if *p == prov);
-        egui::Frame::new().stroke(Stroke::new(1.0, BORDER)).corner_radius(8).inner_margin(10).show(ui, |ui| {
+        egui::Frame::new().stroke(Stroke::new(1.0_f32, BORDER)).corner_radius(8).inner_margin(10).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
                 ui.label(RichText::new(provider_icon(prov)).size(17.0).color(TEXT));

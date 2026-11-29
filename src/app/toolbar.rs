@@ -6,7 +6,7 @@ impl App {
     pub(super) fn toolbar(&mut self, ctx: &egui::Context, acts: &mut Vec<Act>) {
         egui::TopBottomPanel::top("toolbar")
             .exact_height(TOOLBAR_H)
-            .frame(egui::Frame::new().fill(BG).inner_margin(Margin::symmetric(14, 0)).stroke(Stroke::new(1.0, BORDER)))
+            .frame(egui::Frame::new().fill(BG).inner_margin(Margin::symmetric(14, 0)).stroke(Stroke::new(1.0_f32, BORDER)))
             .show(ctx, |ui| {
                 let full = ui.max_rect();
                 drag_window(ui, full, "toolbar_drag");
@@ -105,7 +105,7 @@ impl App {
                 let fw = 240.0f32.min((chat_r.left() - x - 24.0).max(0.0));
                 if fw > 80.0 {
                     let fr = Rect::from_min_size(pos2(chat_r.left() - fw - 10.0, cy - 15.0), vec2(fw, 30.0));
-                    ui.painter().rect(fr, CornerRadius::same(8), SURFACE, Stroke::new(1.0, BORDER), StrokeKind::Inside);
+                    ui.painter().rect(fr, CornerRadius::same(8), SURFACE, Stroke::new(1.0_f32, BORDER), StrokeKind::Inside);
                     ui.painter().text(pos2(fr.left() + 12.0, cy), Align2::LEFT_CENTER, icon::MAGNIFYING_GLASS, FontId::proportional(14.0), FAINT);
                     let te = Rect::from_min_max(pos2(fr.left() + 32.0, fr.top() + 6.0), pos2(fr.right() - 8.0, fr.bottom() - 4.0));
                     ui.put(te, egui::TextEdit::singleline(&mut self.filter).hint_text("Filter commits").frame(false));
@@ -128,7 +128,7 @@ impl App {
             .show(ctx, |ui| {
                 egui::Frame::new()
                     .fill(if is_err { hex(0xFFF1F1) } else { hex(0x1D1D1F) })
-                    .stroke(Stroke::new(1.0, if is_err { hex(0xF5C2C2) } else { hex(0x1D1D1F) }))
+                    .stroke(Stroke::new(1.0_f32, if is_err { hex(0xF5C2C2) } else { hex(0x1D1D1F) }))
                     .corner_radius(10)
                     .inner_margin(Margin::symmetric(14, 9))
                     .shadow(egui::Shadow { offset: [0, 4], blur: 16, spread: 0, color: Color32::from_black_alpha(30) })

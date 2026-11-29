@@ -50,11 +50,11 @@ impl App {
             .resizable(true)
             .default_height(400.0)
             .min_height(160.0)
-            .frame(egui::Frame::new().fill(BG).stroke(Stroke::new(1.0, BORDER)))
+            .frame(egui::Frame::new().fill(BG).stroke(Stroke::new(1.0_f32, BORDER)))
             .show(ctx, |ui| {
                 egui::TopBottomPanel::top("tabs")
                     .exact_height(40.0)
-                    .frame(egui::Frame::new().inner_margin(Margin::symmetric(12, 0)).stroke(Stroke::new(1.0, BORDER)))
+                    .frame(egui::Frame::new().inner_margin(Margin::symmetric(12, 0)).stroke(Stroke::new(1.0_f32, BORDER)))
                     .show_inside(ui, |ui| {
                         ui.horizontal_centered(|ui| {
                             ui.spacing_mut().item_spacing.x = 4.0;
@@ -80,7 +80,7 @@ impl App {
         };
         let c = &self.commits[i];
         egui::TopBottomPanel::top("commit_head")
-            .frame(egui::Frame::new().inner_margin(Margin { left: 16, right: 16, top: 12, bottom: 10 }).stroke(Stroke::new(1.0, BORDER)))
+            .frame(egui::Frame::new().inner_margin(Margin { left: 16, right: 16, top: 12, bottom: 10 }).stroke(Stroke::new(1.0_f32, BORDER)))
             .show_inside(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.label(bold(self.commit_body.lines().next().unwrap_or(&c.subject)).size(15.0).color(TEXT));
@@ -88,7 +88,7 @@ impl App {
                         let short = &c.hash[..7.min(c.hash.len())];
                         let b = egui::Button::new(RichText::new(format!("{}  {short}", icon::COPY)).monospace().size(12.0).color(TEXT))
                             .fill(SURFACE)
-                            .stroke(Stroke::new(1.0, BORDER))
+                            .stroke(Stroke::new(1.0_f32, BORDER))
                             .corner_radius(6);
                         if ui.add(b).on_hover_text("Copy full hash").clicked() {
                             acts.push(Act::Copy(c.hash.clone()));
@@ -131,7 +131,7 @@ impl App {
         egui::SidePanel::left("commit_files")
             .resizable(true)
             .default_width(320.0)
-            .frame(egui::Frame::new().inner_margin(Margin::symmetric(10, 10)).stroke(Stroke::new(1.0, BORDER)))
+            .frame(egui::Frame::new().inner_margin(Margin::symmetric(10, 10)).stroke(Stroke::new(1.0_f32, BORDER)))
             .show_inside(ui, |ui| {
                 list_title(ui, &format!("CHANGED FILES ({})", self.commit_files.len()));
                 egui::ScrollArea::vertical().id_salt("commit_files_scroll").auto_shrink(false).show(ui, |ui| {
@@ -152,10 +152,10 @@ impl App {
         egui::SidePanel::left("working_files")
             .resizable(true)
             .default_width(320.0)
-            .frame(egui::Frame::new().inner_margin(Margin::symmetric(10, 10)).stroke(Stroke::new(1.0, BORDER)))
+            .frame(egui::Frame::new().inner_margin(Margin::symmetric(10, 10)).stroke(Stroke::new(1.0_f32, BORDER)))
             .show_inside(ui, |ui| {
                 egui::TopBottomPanel::bottom("commit_box").frame(egui::Frame::new().inner_margin(Margin { left: 0, right: 0, top: 10, bottom: 0 })).show_inside(ui, |ui| {
-                    egui::Frame::new().stroke(Stroke::new(1.0, BORDER_STRONG)).corner_radius(8).inner_margin(8).show(ui, |ui| {
+                    egui::Frame::new().stroke(Stroke::new(1.0_f32, BORDER_STRONG)).corner_radius(8).inner_margin(8).show(ui, |ui| {
                         ui.add(
                             egui::TextEdit::multiline(&mut self.commit_msg)
                                 .frame(false)
@@ -255,7 +255,7 @@ impl App {
             });
         });
         let sep = ui.cursor().min.y;
-        ui.painter().hline(ui.max_rect().x_range(), sep, Stroke::new(1.0, BORDER));
+        ui.painter().hline(ui.max_rect().x_range(), sep, Stroke::new(1.0_f32, BORDER));
         if self.diff.is_empty() {
             ui.add_space(16.0);
             ui.label(RichText::new("   No changes to show").color(MUTED));
@@ -281,7 +281,7 @@ impl App {
                 p.rect_filled(rect, 0.0, bg);
                 let g = Rect::from_min_size(rect.min, vec2(gutter, rect.height()));
                 p.rect_filled(g, 0.0, gbg);
-                p.vline(g.right(), rect.y_range(), Stroke::new(1.0, BORDER));
+                p.vline(g.right(), rect.y_range(), Stroke::new(1.0_f32, BORDER));
                 let y = rect.center().y;
                 let num = |n: Option<u32>| n.map(|n| n.to_string()).unwrap_or_default();
                 p.text(pos2(rect.left() + num_w - 6.0, y), Align2::RIGHT_CENTER, num(line.old), font.clone(), FAINT);
