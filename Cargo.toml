@@ -11,6 +11,7 @@ rfd = "0.15"
 egui-phosphor = "0.9"
 serde = { version = "1.0.229", features = ["derive"] }
 ureq = { version = "2", features = ["json"] }
+egui_commonmark = { version = "0.20", default-features = false, features = ["pulldown_cmark"] }
 
 # Saved tokens: macOS Keychain, Windows Credential Manager, Secret Service (GNOME Keyring / KWallet) on Linux.
 [target.'cfg(target_os = "macos")'.dependencies]

@@ -27,6 +27,17 @@ pub fn command(program: impl AsRef<OsStr>) -> Command {
     c
 }
 
+/// Opens a file with its default app.
+pub fn open_path(path: &std::path::Path) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    let mut c = Command::new("open");
+    #[cfg(windows)]
+    let mut c = Command::new("explorer");
+    #[cfg(not(any(target_os = "macos", windows)))]
+    let mut c = Command::new("xdg-open");
+    c.arg(path).spawn().map(|_| ()).map_err(|e| format!("Could not open {}: {e}", path.display()))
+}
+
 // run_in_terminal: runs `program args` in a new, visible terminal window with `env` set.
 // Used for interactive steps the app can't do itself, like signing in to Claude Code.
 

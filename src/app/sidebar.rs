@@ -288,6 +288,16 @@ impl App {
                             acts.push(Act::OpenClone);
                         }
                     });
+                    if self.repo.is_some() {
+                        // History / Docs switch, right-aligned.
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            for (v, label) in [(View::Docs, format!("{}  Docs", icon::TREE_STRUCTURE)), (View::History, format!("{}  History", icon::GIT_COMMIT))] {
+                                if tab_button(ui, &label, self.view == v).clicked() && self.view != v {
+                                    acts.push(Act::SetView(v));
+                                }
+                            }
+                        });
+                    }
                 });
             });
     }

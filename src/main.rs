@@ -4,6 +4,7 @@
 mod api;
 mod app;
 mod claude;
+mod docs;
 mod git;
 mod graph;
 mod platform;

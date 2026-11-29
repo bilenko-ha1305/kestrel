@@ -22,12 +22,14 @@ mod chat;
 mod graph_view;
 mod detail;
 mod widgets;
+mod docs_view;
 
 use theme::*;
 use sidebar::*;
 use graph_view::*;
 use detail::*;
 use widgets::*;
+use docs_view::DocsState;
 
 // ---------- state ----------
 
@@ -53,6 +55,13 @@ struct DiffLine {
     old: Option<u32>,
     new: Option<u32>,
     text: String,
+}
+
+/// Main area: commit history, or the repo's specs / docs / tasks.
+#[derive(Clone, Copy, PartialEq)]
+enum View {
+    History,
+    Docs,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -134,6 +143,14 @@ enum Act {
     ToggleFolder(String),
     ToggleSidebar,
     ToggleChat,
+    SetView(View),
+    /// Select a doc; `true` also scrolls the graph to it.
+    SelectDoc(usize, bool),
+    CloseDoc,
+    RescanDocs,
+    /// Put text in the chat box (and focus it) without sending.
+    Prefill(String),
+    OpenFile(PathBuf),
 }
 
 fn git_act(args: &[&str]) -> Act {
@@ -190,6 +207,9 @@ pub struct App {
     /// Parked chats per (profile, repo): sessions live in the profile's Claude config folder.
     chats: HashMap<(String, PathBuf), ChatSave>,
     dialog: Option<Dialog>,
+    view: View,
+    /// Docs of the open repo, scanned the first time the Docs view is shown.
+    docs: Option<DocsState>,
 }
 
 impl App {
@@ -241,6 +261,8 @@ impl App {
             tokens: BTreeMap::new(),
             chats: HashMap::new(),
             dialog: None,
+            view: View::History,
+            docs: None,
         };
         let mut store: Store = cc
             .storage
@@ -303,6 +325,7 @@ impl App {
 
     fn close_repo_state(&mut self) {
         self.repo = None;
+        self.docs = None;
         self.branch.clear();
         self.ahead_behind = None;
         self.commits.clear();
@@ -420,6 +443,9 @@ impl App {
 
     fn refresh(&mut self) {
         let Some(repo) = self.repo.clone() else { return };
+        if let Some(d) = &mut self.docs {
+            d.stale = true; // rescanned when the Docs view is next shown
+        }
         let sel_hash = self.selected.and_then(|i| self.commits.get(i)).map(|c| c.hash.clone());
 
         let branch = git::run(&repo, &["branch", "--show-current"]).unwrap_or_default();
@@ -796,6 +822,38 @@ impl App {
             }
             Act::ToggleSidebar => self.sidebar_open = !self.sidebar_open,
             Act::ToggleChat => self.chat_open = !self.chat_open,
+            Act::SetView(v) => self.view = v,
+            Act::SelectDoc(i, center) => {
+                if let Some(st) = &mut self.docs {
+                    st.selected = Some(i);
+                    if center {
+                        let size = st.scene.size();
+                        st.scene = Rect::from_center_size(st.node_rect(i).center(), size);
+                    }
+                }
+            }
+            Act::CloseDoc => {
+                if let Some(st) = &mut self.docs {
+                    st.selected = None;
+                }
+            }
+            Act::RescanDocs => {
+                if let Some(st) = &mut self.docs {
+                    st.stale = true;
+                }
+            }
+            Act::Prefill(text) => {
+                self.input = text;
+                self.chat_open = true;
+                ctx.memory_mut(|m| m.request_focus(Id::new("chat_input")));
+            }
+            Act::OpenFile(p) => {
+                if !p.exists() {
+                    self.err(format!("{} not found", p.display()));
+                } else if let Err(e) = crate::platform::open_path(&p) {
+                    self.err(e);
+                }
+            }
         }
     }
 
@@ -836,10 +894,14 @@ impl eframe::App for App {
         }
         self.toolbar(ctx, &mut acts);
         self.repo_tabs(ctx, &mut acts);
-        if self.repo.is_some() {
-            self.detail_panel(ctx, &mut acts);
+        if self.repo.is_some() && self.view == View::Docs {
+            self.docs_view(ctx, &mut acts);
+        } else {
+            if self.repo.is_some() {
+                self.detail_panel(ctx, &mut acts);
+            }
+            self.graph_panel(ctx, &mut acts, scroll_to);
         }
-        self.graph_panel(ctx, &mut acts, scroll_to);
         self.dialogs(ctx, &mut acts);
         self.toast(ctx);
         for a in acts {
@@ -847,4 +909,3 @@ impl eframe::App for App {
         }
     }
 }
-
