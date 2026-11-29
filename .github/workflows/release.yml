@@ -37,6 +37,6 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" dist/*.zip --clobber
           else
-            gh release create "$TAG" dist/*.zip --title "AI Git $TAG" --generate-notes \
-              --notes "Unsigned build: on first launch right-click the app → Open, or run \`xattr -dr com.apple.quarantine \"/Applications/AI Git.app\"\`."
+            gh release create "$TAG" dist/*.zip --title "Kestrel $TAG" --generate-notes \
+              --notes "Unsigned build: on first launch right-click the app → Open, or run \`xattr -dr com.apple.quarantine \"/Applications/Kestrel.app\"\`."
           fi

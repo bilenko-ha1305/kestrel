@@ -135,19 +135,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "ai-git-app"
-version = "0.1.0"
-dependencies = [
- "eframe",
- "egui-phosphor",
- "keyring",
- "rfd",
- "serde",
- "serde_json",
- "ureq",
-]
-
-[[package]]
 name = "android-activity"
 version = "0.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1744,6 +1731,19 @@ dependencies = [
  "cfg-if",
  "futures-util",
  "wasm-bindgen",
+]
+
+[[package]]
+name = "kestrel"
+version = "0.1.0"
+dependencies = [
+ "eframe",
+ "egui-phosphor",
+ "keyring",
+ "rfd",
+ "serde",
+ "serde_json",
+ "ureq",
 ]
 
 [[package]]

@@ -29,7 +29,7 @@ fn api_base(c: &Creds) -> String {
 
 fn get(c: &Creds, path: &str) -> Result<Value, String> {
     let url = format!("{}{path}", api_base(c));
-    let req = ureq::get(&url).set("User-Agent", "ai-git-app").set("Accept", "application/json");
+    let req = ureq::get(&url).set("User-Agent", "kestrel").set("Accept", "application/json");
     let req = match c.provider {
         Provider::GitHub => req.set("Authorization", &format!("Bearer {}", c.token)),
         Provider::GitLab => req.set("PRIVATE-TOKEN", &c.token),

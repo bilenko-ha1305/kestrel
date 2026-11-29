@@ -7,10 +7,21 @@ mod profiles;
 
 use eframe::egui;
 
+const APP_ID: &str = "Kestrel";
+
+/// The app used to be called "AI Git"; move its saved profiles to the new location once.
+fn migrate_storage() {
+    if let (Some(old), Some(new)) = (eframe::storage_dir("AI Git"), eframe::storage_dir(APP_ID)) {
+        if old.is_dir() && !new.exists() {
+            let _ = std::fs::rename(old, new);
+        }
+    }
+}
+
 fn main() -> eframe::Result<()> {
     let opts = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("AI Git")
+            .with_title("Kestrel")
             .with_inner_size([1440.0, 900.0])
             .with_min_inner_size([960.0, 600.0])
             // macOS: content runs under a hidden titlebar; traffic lights float over the sidebar.
@@ -19,5 +30,6 @@ fn main() -> eframe::Result<()> {
             .with_title_shown(false),
         ..Default::default()
     };
-    eframe::run_native("AI Git", opts, Box::new(|cc| Ok(Box::new(app::App::new(cc)))))
+    migrate_storage();
+    eframe::run_native(APP_ID, opts, Box::new(|cc| Ok(Box::new(app::App::new(cc)))))
 }
