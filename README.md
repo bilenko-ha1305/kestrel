@@ -40,6 +40,7 @@ The Rust version is pinned in `rust-toolchain.toml`. On Linux, install the packa
 | [Architecture](docs/architecture.md) | Modules, the UI action pattern, git and credentials, Claude Code integration |
 | [Development](docs/development.md) | Setup, commands, conventions, checking UI changes, icons |
 | [Releasing](docs/releasing.md) | CI, publishing a release, what gets built |
+| [Code of conduct](CODE_OF_CONDUCT.md) | How we treat each other, and how to report a problem |
 
 ## Working on Kestrel with Claude Code
 
