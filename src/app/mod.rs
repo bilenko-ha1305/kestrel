@@ -26,6 +26,8 @@ mod docs_view;
 mod image_view;
 mod welcome;
 mod release;
+mod prs_view;
+mod alerts;
 
 use theme::*;
 use sidebar::*;
@@ -66,6 +68,7 @@ struct DiffLine {
 enum View {
     History,
     Docs,
+    PullRequests,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -131,6 +134,8 @@ enum Act {
     OpenPath(PathBuf),
     Git(Vec<String>),
     GitBg(&'static str, Vec<String>),
+    /// Several git commands in the background, in order.
+    GitBgSeq(&'static str, Vec<Vec<String>>),
     Commit,
     Select(usize),
     SelectRef(String),
@@ -164,6 +169,7 @@ enum Act {
     NewRelease(String),
     /// "light", "dark" or "" (follow the system).
     SetTheme(&'static str),
+    RefreshPrs,
 }
 
 fn git_act(args: &[&str]) -> Act {
@@ -229,6 +235,10 @@ pub struct App {
     docs: Option<DocsState>,
     /// For creating textures outside of drawing code (image previews).
     ctx: egui::Context,
+    /// Pull requests view (loaded when first shown).
+    prs: Option<prs_view::PrsState>,
+    /// Background checks for review requests and approvals (system notifications).
+    alerts: alerts::Alerts,
     /// First-run start screen, until a repo is opened or it is skipped.
     welcome: Option<welcome::Welcome>,
 }
@@ -288,6 +298,8 @@ impl App {
             docs: None,
             ctx: cc.egui_ctx.clone(),
             welcome: None,
+            prs: None,
+            alerts: Default::default(),
         };
         let mut store: Store = cc
             .storage
@@ -543,7 +555,7 @@ impl App {
         match git::diff(&repo, &src) {
             Ok(text) => {
                 self.diff = parse_diff(&text);
-                self.diff_width = self.diff.iter().map(|l| l.text.chars().count()).max().unwrap_or(0);
+                self.diff_width = diff_width(&self.diff);
             }
             Err(e) => {
                 self.diff.clear();
@@ -629,13 +641,17 @@ impl App {
         ok
     }
 
-    fn run_git_bg(&mut self, label: &'static str, args: Vec<String>, ctx: &egui::Context) {
+    /// Runs git commands in order on a thread, stopping at the first failure.
+    fn run_git_bg(&mut self, label: &'static str, cmds: Vec<Vec<String>>, ctx: &egui::Context) {
         let Some(repo) = self.repo.clone() else { return };
         let (tx, rx) = mpsc::channel();
         let ctx = ctx.clone();
         std::thread::spawn(move || {
-            let argv: Vec<&str> = args.iter().map(String::as_str).collect();
-            let _ = tx.send(git::run(&repo, &argv));
+            let res = cmds.iter().try_fold(String::new(), |_, args| {
+                let argv: Vec<&str> = args.iter().map(String::as_str).collect();
+                git::run(&repo, &argv)
+            });
+            let _ = tx.send(res);
             ctx.request_repaint();
         });
         self.bg_job = Some((label, rx));
@@ -819,7 +835,8 @@ impl App {
             Act::Git(args) => {
                 self.run_git(&args);
             }
-            Act::GitBg(label, args) => self.run_git_bg(label, args, ctx),
+            Act::GitBg(label, args) => self.run_git_bg(label, vec![args], ctx),
+            Act::GitBgSeq(label, cmds) => self.run_git_bg(label, cmds, ctx),
             Act::Commit => {
                 let msg = self.commit_msg.trim().to_string();
                 if self.run_git(&["commit".into(), "-m".into(), msg]) {
@@ -913,6 +930,7 @@ impl App {
             Act::CleanupBranches => self.cleanup_branches(true),
             Act::NewRelease(target) => self.open_release_dialog(target),
             Act::SetTheme(t) => self.store.theme = t.into(),
+            Act::RefreshPrs => self.load_prs(ctx),
             Act::OpenImage => {
                 if self.image_preview.is_some() {
                     self.image_viewer = Some(image_view::Viewer::new());
@@ -960,6 +978,7 @@ impl eframe::App for App {
             set_dark(ctx, dark);
         }
         self.poll();
+        self.poll_alerts(ctx);
         let mut acts = Vec::new();
         if let Some(p) = ctx.input(|i| i.raw.dropped_files.first().and_then(|f| f.path.clone())) {
             acts.push(Act::OpenPath(p));
@@ -987,6 +1006,8 @@ impl eframe::App for App {
         self.repo_tabs(ctx, &mut acts);
         if self.repo.is_some() && self.view == View::Docs {
             self.docs_view(ctx, &mut acts);
+        } else if self.repo.is_some() && self.view == View::PullRequests {
+            self.prs_view(ctx, &mut acts);
         } else {
             if self.repo.is_some() {
                 self.detail_panel(ctx, &mut acts);

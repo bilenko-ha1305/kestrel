@@ -93,3 +93,19 @@ pub fn run_in_terminal(program: &OsStr, args: &[&str], env: &[(&str, &str)]) -> 
     }
     Err(format!("No terminal found. Run this yourself: {}", cmd.join(" ")))
 }
+
+/// Shows a system notification (Notification Center, Windows toast, or the Linux desktop's daemon).
+/// Runs on its own thread: showing can block for a moment.
+pub fn notify(title: String, body: String) {
+    std::thread::spawn(move || {
+        #[cfg(target_os = "macos")]
+        {
+            static INIT: std::sync::Once = std::sync::Once::new();
+            // Attributes notifications to Kestrel.app (falls back to a system default when not bundled).
+            INIT.call_once(|| {
+                let _ = notify_rust::set_application("app.kestrel.desktop");
+            });
+        }
+        let _ = notify_rust::Notification::new().appname("Kestrel").summary(&title).body(&body).show();
+    });
+}

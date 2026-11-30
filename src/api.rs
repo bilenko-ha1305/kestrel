@@ -1,4 +1,5 @@
-//! Minimal GitHub / GitLab / Bitbucket REST calls: who am I, which repos can I clone, create a release.
+//! Minimal GitHub / GitLab / Bitbucket REST calls: who am I, which repos can I clone, create a release,
+//! which pull requests are mine or wait for my review, a pull request's files and checks, reviews.
 
 use serde_json::Value;
 
@@ -163,6 +164,271 @@ pub fn create_release(c: &Creds, project: &str, r: &NewRelease) -> Result<String
     }
 }
 
+#[derive(Clone)]
+pub struct PullRequest {
+    /// "owner/repo" (GitLab: "group/project").
+    pub repo: String,
+    pub number: u64,
+    pub title: String,
+    pub author: String,
+    pub url: String,
+    /// "YYYY-MM-DD" of the last update.
+    pub updated: String,
+    pub draft: bool,
+}
+
+/// Open pull requests (GitLab: merge requests) the account created, and those waiting for its review;
+/// in one repository ("owner/repo") or across all of them.
+pub fn pull_requests(c: &Creds, login: &str, project: Option<&str>) -> Result<(Vec<PullRequest>, Vec<PullRequest>), String> {
+    match c.provider {
+        Provider::GitHub => {
+            let repo = project.map(|p| format!("+repo%3A{p}")).unwrap_or_default();
+            let search = |q: &str| -> Result<Vec<PullRequest>, String> {
+                let v = get(c, &format!("/search/issues?q={q}{repo}+is%3Apr+is%3Aopen+archived%3Afalse&sort=updated&per_page=50"))?;
+                Ok(v["items"].as_array().into_iter().flatten().map(github_pr).collect())
+            };
+            Ok((search("author%3A%40me")?, search("review-requested%3A%40me")?))
+        }
+        Provider::GitLab => {
+            let base = project.map(|p| format!("/projects/{}", p.replace('/', "%2F"))).unwrap_or_default();
+            let list = |q: &str| -> Result<Vec<PullRequest>, String> {
+                let v = get(c, &format!("{base}/merge_requests?state=opened&per_page=50&order_by=updated_at&{q}"))?;
+                Ok(v.as_array().into_iter().flatten().map(gitlab_mr).collect())
+            };
+            let user: String = login.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
+            Ok((list("scope=created_by_me")?, list(&format!("scope=all&reviewer_username={user}"))?))
+        }
+        Provider::Bitbucket => Err("Bitbucket pull requests aren't supported yet.".into()),
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum CheckState {
+    Success,
+    Failure,
+    Running,
+    Pending,
+    Skipped,
+}
+
+pub struct Check {
+    pub name: String,
+    pub state: CheckState,
+    pub url: String,
+}
+
+pub struct PrFile {
+    pub path: String,
+    /// A(dded), D(eleted), R(enamed) or M(odified).
+    pub status: char,
+    /// Unified diff hunks; empty for binary files.
+    pub patch: String,
+}
+
+pub struct PrDetail {
+    pub body: String,
+    pub head: String,
+    pub base: String,
+    /// "open", "merged", "closed".
+    pub state: String,
+    pub checks: Vec<Check>,
+    /// GitLab: the pipeline page.
+    pub pipeline_url: Option<String>,
+    pub files: Vec<PrFile>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Review {
+    Approve,
+    RequestChanges,
+    Comment,
+}
+
+/// GitHub check run (`status` + `conclusion`) or commit status (`state` only, pass it as status).
+fn github_check_state(status: &str, conclusion: &str) -> CheckState {
+    match (status, conclusion) {
+        (_, "success") | ("success", _) => CheckState::Success,
+        (_, "failure" | "timed_out" | "action_required" | "startup_failure") | ("failure" | "error", _) => CheckState::Failure,
+        (_, "skipped" | "neutral" | "cancelled" | "stale") => CheckState::Skipped,
+        ("in_progress", _) => CheckState::Running,
+        _ => CheckState::Pending,
+    }
+}
+
+fn gitlab_job_state(status: &str) -> CheckState {
+    match status {
+        "success" => CheckState::Success,
+        "failed" => CheckState::Failure,
+        "running" => CheckState::Running,
+        "skipped" | "canceled" | "manual" => CheckState::Skipped,
+        _ => CheckState::Pending,
+    }
+}
+
+/// Description, branches, changed files and checks (GitHub check runs and statuses, GitLab pipeline jobs).
+pub fn pr_detail(c: &Creds, project: &str, number: u64) -> Result<PrDetail, String> {
+    let s = |v: &Value| v.as_str().unwrap_or_default().to_string();
+    let list = |v: Value| v.as_array().cloned().unwrap_or_default();
+    match c.provider {
+        Provider::GitHub => {
+            let pr = get(c, &format!("/repos/{project}/pulls/{number}"))?;
+            let sha = s(&pr["head"]["sha"]);
+            let files = list(get(c, &format!("/repos/{project}/pulls/{number}/files?per_page=100"))?)
+                .iter()
+                .map(|f| PrFile {
+                    path: s(&f["filename"]),
+                    status: match f["status"].as_str() {
+                        Some("added") => 'A',
+                        Some("removed") => 'D',
+                        Some("renamed") => 'R',
+                        _ => 'M',
+                    },
+                    patch: s(&f["patch"]),
+                })
+                .collect();
+            // Checks are best-effort: a token without checks access still shows the rest.
+            let mut checks: Vec<Check> = list(get(c, &format!("/repos/{project}/commits/{sha}/check-runs?per_page=100")).map(|v| v["check_runs"].clone()).unwrap_or_default())
+                .iter()
+                .map(|r| Check { name: s(&r["name"]), state: github_check_state(&s(&r["status"]), &s(&r["conclusion"])), url: s(&r["html_url"]) })
+                .collect();
+            checks.extend(
+                list(get(c, &format!("/repos/{project}/commits/{sha}/status")).map(|v| v["statuses"].clone()).unwrap_or_default())
+                    .iter()
+                    .map(|r| Check { name: s(&r["context"]), state: github_check_state(&s(&r["state"]), ""), url: s(&r["target_url"]) }),
+            );
+            let state = if pr["merged"].as_bool() == Some(true) { "merged".into() } else { s(&pr["state"]) };
+            Ok(PrDetail { body: s(&pr["body"]), head: s(&pr["head"]["label"]), base: s(&pr["base"]["ref"]), state, checks, pipeline_url: None, files })
+        }
+        Provider::GitLab => {
+            let id = project.replace('/', "%2F");
+            let mr = get(c, &format!("/projects/{id}/merge_requests/{number}"))?;
+            let changes = get(c, &format!("/projects/{id}/merge_requests/{number}/diffs?per_page=100"))
+                .or_else(|_| get(c, &format!("/projects/{id}/merge_requests/{number}/changes")).map(|v| v["changes"].clone()))?;
+            let files = list(changes)
+                .iter()
+                .map(|f| PrFile {
+                    path: s(&f["new_path"]),
+                    status: if f["new_file"] == true {
+                        'A'
+                    } else if f["deleted_file"] == true {
+                        'D'
+                    } else if f["renamed_file"] == true {
+                        'R'
+                    } else {
+                        'M'
+                    },
+                    patch: s(&f["diff"]),
+                })
+                .collect();
+            let pipeline = &mr["head_pipeline"];
+            let mut checks: Vec<Check> = match pipeline["id"].as_u64() {
+                Some(pid) => list(get(c, &format!("/projects/{id}/pipelines/{pid}/jobs?per_page=100")).unwrap_or_default())
+                    .iter()
+                    .map(|j| Check { name: format!("{} · {}", s(&j["stage"]), s(&j["name"])), state: gitlab_job_state(&s(&j["status"])), url: s(&j["web_url"]) })
+                    .collect(),
+                None => vec![],
+            };
+            checks.reverse(); // the API lists the newest job first
+            let state = match mr["state"].as_str() {
+                Some("opened") => "open".into(),
+                other => other.unwrap_or_default().to_string(),
+            };
+            Ok(PrDetail {
+                body: s(&mr["description"]),
+                head: s(&mr["source_branch"]),
+                base: s(&mr["target_branch"]),
+                state,
+                checks,
+                pipeline_url: pipeline["web_url"].as_str().map(String::from),
+                files,
+            })
+        }
+        Provider::Bitbucket => Err("Bitbucket pull requests aren't supported yet.".into()),
+    }
+}
+
+/// Approve, request changes (GitHub only) or comment, with an optional message.
+pub fn submit_review(c: &Creds, project: &str, number: u64, kind: Review, body: &str) -> Result<(), String> {
+    match c.provider {
+        Provider::GitHub => {
+            let event = match kind {
+                Review::Approve => "APPROVE",
+                Review::RequestChanges => "REQUEST_CHANGES",
+                Review::Comment => "COMMENT",
+            };
+            request(c, "POST", &format!("/repos/{project}/pulls/{number}/reviews"), Some(serde_json::json!({ "event": event, "body": body }))).map(|_| ())
+        }
+        Provider::GitLab => {
+            let id = project.replace('/', "%2F");
+            if kind == Review::RequestChanges {
+                return Err("GitLab has no \"request changes\"; leave a comment instead.".into());
+            }
+            if kind == Review::Approve {
+                request(c, "POST", &format!("/projects/{id}/merge_requests/{number}/approve"), Some(serde_json::json!({})))?;
+            }
+            if !body.trim().is_empty() {
+                request(c, "POST", &format!("/projects/{id}/merge_requests/{number}/notes"), Some(serde_json::json!({ "body": body })))?;
+            }
+            Ok(())
+        }
+        Provider::Bitbucket => Err("Bitbucket pull requests aren't supported yet.".into()),
+    }
+}
+
+/// Your open pull requests that have at least one approval.
+pub fn approved_prs(c: &Creds) -> Result<Vec<PullRequest>, String> {
+    match c.provider {
+        Provider::GitHub => {
+            let v = get(c, "/search/issues?q=author%3A%40me+review%3Aapproved+is%3Apr+is%3Aopen+archived%3Afalse&sort=updated&per_page=50")?;
+            Ok(v["items"].as_array().into_iter().flatten().map(github_pr).collect())
+        }
+        Provider::GitLab => {
+            let mine = get(c, "/merge_requests?state=opened&scope=created_by_me&per_page=20&order_by=updated_at")?;
+            Ok(mine
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|m| {
+                    let path = format!("/projects/{}/merge_requests/{}/approvals", m["project_id"], m["iid"]);
+                    get(c, &path).is_ok_and(|a| a["approved_by"].as_array().is_some_and(|l| !l.is_empty()))
+                })
+                .map(gitlab_mr)
+                .collect())
+        }
+        Provider::Bitbucket => Ok(vec![]),
+    }
+}
+
+fn day(v: &Value) -> String {
+    v.as_str().unwrap_or_default().chars().take(10).collect()
+}
+
+fn github_pr(v: &Value) -> PullRequest {
+    let repo_url = v["repository_url"].as_str().unwrap_or_default();
+    PullRequest {
+        repo: repo_url.split("/repos/").nth(1).unwrap_or(repo_url).to_string(),
+        number: v["number"].as_u64().unwrap_or(0),
+        title: v["title"].as_str().unwrap_or_default().to_string(),
+        author: v["user"]["login"].as_str().unwrap_or_default().to_string(),
+        url: v["html_url"].as_str().unwrap_or_default().to_string(),
+        updated: day(&v["updated_at"]),
+        draft: v["draft"].as_bool().unwrap_or(false),
+    }
+}
+
+fn gitlab_mr(v: &Value) -> PullRequest {
+    let full = v["references"]["full"].as_str().unwrap_or_default(); // "group/project!12"
+    PullRequest {
+        repo: full.split('!').next().unwrap_or_default().to_string(),
+        number: v["iid"].as_u64().unwrap_or(0),
+        title: v["title"].as_str().unwrap_or_default().to_string(),
+        author: v["author"]["username"].as_str().unwrap_or_default().to_string(),
+        url: v["web_url"].as_str().unwrap_or_default().to_string(),
+        updated: day(&v["updated_at"]),
+        draft: v["draft"].as_bool().unwrap_or(false),
+    }
+}
+
 fn base64(input: &str) -> String {
     const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let b = input.as_bytes();
@@ -182,6 +448,41 @@ fn base64(input: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use super::CheckState::*;
+
+    #[test]
+    fn check_states_normalize_across_github_and_gitlab() {
+        let gh = super::github_check_state;
+        assert_eq!(gh("completed", "success"), Success);
+        assert_eq!(gh("completed", "failure"), Failure);
+        assert_eq!(gh("completed", "timed_out"), Failure);
+        assert_eq!(gh("completed", "skipped"), Skipped);
+        assert_eq!(gh("in_progress", ""), Running);
+        assert_eq!(gh("queued", ""), Pending);
+        assert_eq!(gh("error", ""), Failure); // commit status
+        assert_eq!(gh("pending", ""), Pending);
+        let gl = super::gitlab_job_state;
+        assert_eq!([gl("success"), gl("failed"), gl("running"), gl("manual"), gl("created")], [Success, Failure, Running, Skipped, Pending]);
+    }
+
+    #[test]
+    fn pull_requests_parse_from_github_and_gitlab_json() {
+        let gh = serde_json::json!({
+            "repository_url": "https://api.github.com/repos/acme/shop", "number": 7, "title": "Add cart",
+            "user": {"login": "ann"}, "html_url": "https://github.com/acme/shop/pull/7",
+            "updated_at": "2026-11-29T10:00:00Z", "draft": true
+        });
+        let p = super::github_pr(&gh);
+        assert_eq!((p.repo.as_str(), p.number, p.author.as_str(), p.updated.as_str(), p.draft), ("acme/shop", 7, "ann", "2026-11-29", true));
+        let gl = serde_json::json!({
+            "references": {"full": "group/sub/shop!12"}, "iid": 12, "title": "Fix login",
+            "author": {"username": "bob"}, "web_url": "https://gitlab.com/group/sub/shop/-/merge_requests/12",
+            "updated_at": "2026-11-30T08:00:00.000Z", "draft": false
+        });
+        let m = super::gitlab_mr(&gl);
+        assert_eq!((m.repo.as_str(), m.number, m.author.as_str(), m.updated.as_str()), ("group/sub/shop", 12, "bob", "2026-11-30"));
+    }
+
     #[test]
     fn remote_project_parses_common_url_forms() {
         let p = |u| super::remote_project(u).map(|(h, p)| format!("{h} {p}"));

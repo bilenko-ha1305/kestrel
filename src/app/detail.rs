@@ -268,40 +268,50 @@ impl App {
             ui.label(RichText::new("   No changes to show").color(pal().muted));
             return;
         }
-        let font = FontId::monospace(12.5);
-        let char_w = ui.fonts(|f| f.glyph_width(&font, 'm'));
-        let num_w = char_w * 5.0 + 8.0;
-        let gutter = num_w * 2.0;
-        let width = (gutter + 30.0 + char_w * self.diff_width as f32).max(ui.available_width());
-        ui.spacing_mut().item_spacing = Vec2::ZERO;
-        egui::ScrollArea::both().id_salt("diff").auto_shrink(false).show_rows(ui, 20.0, self.diff.len(), |ui, range| {
-            for line in &self.diff[range] {
-                let (rect, _) = ui.allocate_exact_size(vec2(width, 20.0), Sense::hover());
-                let p = ui.painter();
-                let (bg, gbg, fg, sign) = match line.kind {
-                    Kind::Add => (pal().add_bg, pal().add_gutter, pal().text, "+"),
-                    Kind::Del => (pal().del_bg, pal().del_gutter, pal().text, "-"),
-                    Kind::Hunk => (pal().hunk_bg, pal().hunk_bg, pal().accent, ""),
-                    Kind::Meta => (pal().bg, pal().gutter_bg, pal().faint, ""),
-                    Kind::Ctx => (pal().bg, pal().gutter_bg, pal().text, ""),
-                };
-                p.rect_filled(rect, 0.0, bg);
-                let g = Rect::from_min_size(rect.min, vec2(gutter, rect.height()));
-                p.rect_filled(g, 0.0, gbg);
-                p.vline(g.right(), rect.y_range(), Stroke::new(1.0_f32, pal().border));
-                let y = rect.center().y;
-                let num = |n: Option<u32>| n.map(|n| n.to_string()).unwrap_or_default();
-                p.text(pos2(rect.left() + num_w - 6.0, y), Align2::RIGHT_CENTER, num(line.old), font.clone(), pal().faint);
-                p.text(pos2(rect.left() + gutter - 8.0, y), Align2::RIGHT_CENTER, num(line.new), font.clone(), pal().faint);
-                let x = g.right() + 10.0;
-                let sign_color = match line.kind {
-                    Kind::Add => pal().green,
-                    Kind::Del => pal().red,
-                    _ => fg,
-                };
-                p.text(pos2(x, y), Align2::LEFT_CENTER, sign, font.clone(), sign_color);
-                p.text(pos2(x + char_w * 1.5, y), Align2::LEFT_CENTER, &line.text, font.clone(), fg);
-            }
-        });
+        diff_rows(ui, "diff", &self.diff, self.diff_width);
     }
+}
+
+/// Widest line of a diff, in characters (for the horizontal scroll range).
+pub(super) fn diff_width(lines: &[DiffLine]) -> usize {
+    lines.iter().map(|l| l.text.chars().count()).max().unwrap_or(0)
+}
+
+/// Scrollable unified diff with old/new line numbers.
+pub(super) fn diff_rows(ui: &mut egui::Ui, id: &str, lines: &[DiffLine], width_chars: usize) {
+    let font = FontId::monospace(12.5);
+    let char_w = ui.fonts(|f| f.glyph_width(&font, 'm'));
+    let num_w = char_w * 5.0 + 8.0;
+    let gutter = num_w * 2.0;
+    let width = (gutter + 30.0 + char_w * width_chars as f32).max(ui.available_width());
+    ui.spacing_mut().item_spacing = Vec2::ZERO;
+    egui::ScrollArea::both().id_salt(id).auto_shrink(false).show_rows(ui, 20.0, lines.len(), |ui, range| {
+        for line in &lines[range] {
+            let (rect, _) = ui.allocate_exact_size(vec2(width, 20.0), Sense::hover());
+            let p = ui.painter();
+            let (bg, gbg, fg, sign) = match line.kind {
+                Kind::Add => (pal().add_bg, pal().add_gutter, pal().text, "+"),
+                Kind::Del => (pal().del_bg, pal().del_gutter, pal().text, "-"),
+                Kind::Hunk => (pal().hunk_bg, pal().hunk_bg, pal().accent, ""),
+                Kind::Meta => (pal().bg, pal().gutter_bg, pal().faint, ""),
+                Kind::Ctx => (pal().bg, pal().gutter_bg, pal().text, ""),
+            };
+            p.rect_filled(rect, 0.0, bg);
+            let g = Rect::from_min_size(rect.min, vec2(gutter, rect.height()));
+            p.rect_filled(g, 0.0, gbg);
+            p.vline(g.right(), rect.y_range(), Stroke::new(1.0_f32, pal().border));
+            let y = rect.center().y;
+            let num = |n: Option<u32>| n.map(|n| n.to_string()).unwrap_or_default();
+            p.text(pos2(rect.left() + num_w - 6.0, y), Align2::RIGHT_CENTER, num(line.old), font.clone(), pal().faint);
+            p.text(pos2(rect.left() + gutter - 8.0, y), Align2::RIGHT_CENTER, num(line.new), font.clone(), pal().faint);
+            let x = g.right() + 10.0;
+            let sign_color = match line.kind {
+                Kind::Add => pal().green,
+                Kind::Del => pal().red,
+                _ => fg,
+            };
+            p.text(pos2(x, y), Align2::LEFT_CENTER, sign, font.clone(), sign_color);
+            p.text(pos2(x + char_w * 1.5, y), Align2::LEFT_CENTER, &line.text, font.clone(), fg);
+        }
+    });
 }

@@ -58,6 +58,36 @@ Drop a folder onto the window to open it as a repository.
 - **Right-click a stash** to apply, pop or drop it. Its header in the bottom panel has Apply and Pop too.
 - The filter box in the toolbar filters commits by message, author or hash prefix.
 
+## Pull requests
+
+The **Pull requests** tab (next to History and Docs) lists the open repository's open pull requests
+(GitLab: merge requests), found through its `origin` remote and the profile's account for that host:
+
+- **Review requested:** waiting for your review. The tab shows how many.
+- **Created by you.**
+
+Each row shows the title, number, author and last update, with a *Draft* label for drafts. The lists
+follow the repository tab you switch to; ↻ reloads. Bitbucket isn't supported yet.
+
+**Notifications:** while Kestrel is running it checks the active profile's GitHub and GitLab accounts
+every 3 minutes and shows a system notification when a review is requested from you or one of your pull
+requests is approved. The first check only records what already exists, so you aren't flooded; after
+that, events that happened while Kestrel was closed are notified on the next start. More than three at
+once are summarized in one notification. On macOS, allow notifications for Kestrel in System Settings →
+Notifications if none appear.
+
+**Click a pull request** to open it in Kestrel:
+
+- **Overview:** branches and state; **checks** (GitHub check runs and commit statuses, or the GitLab
+  pipeline's jobs) with a summary like *1 failed · 2 passed*, failures first, each opening its log in
+  the browser; the rendered description; and **your review**: *Approve*, *Request changes* (GitHub)
+  or *Comment*, with an optional message.
+- **Files:** the changed files and their diffs.
+- **Check out** fetches it into a local
+  `pr-<number>` branch and switches to it, so you can build and test it. Running it again updates
+  the branch (fast-forward only).
+- **Open in browser**, ↻ to reload (checks don't refresh on their own), ← back to the lists.
+
 ## Committing
 
 The **Commit** tab lists unstaged and staged files. Click a file to see its diff, stage or unstage it

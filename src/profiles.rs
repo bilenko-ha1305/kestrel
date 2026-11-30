@@ -90,6 +90,9 @@ pub struct Profile {
     pub claude: ClaudeSettings,
     #[serde(default)]
     pub cleanup: BranchCleanup,
+    /// Pull request events already notified ("review <url>", "approved <url>"); None until the first check.
+    #[serde(default)]
+    pub notified: Option<Vec<String>>,
 }
 
 /// Delete local branches with no new commits for `days` (merged ones only).
@@ -163,6 +166,7 @@ impl Profile {
             accounts: BTreeMap::new(),
             claude: ClaudeSettings::default(),
             cleanup: BranchCleanup::default(),
+            notified: None,
         }
     }
 
@@ -172,6 +176,7 @@ impl Profile {
         let mut p = self.clone();
         p.id.clear();
         p.accounts.clear();
+        p.notified = None;
         serde_json::to_string_pretty(&p).unwrap_or_default()
     }
 

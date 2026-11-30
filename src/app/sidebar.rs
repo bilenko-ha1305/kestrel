@@ -342,7 +342,9 @@ impl App {
                     if self.repo.is_some() {
                         // History / Docs switch, right-aligned.
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            for (v, label) in [(View::Docs, format!("{}  Docs", icon::TREE_STRUCTURE)), (View::History, format!("{}  History", icon::GIT_COMMIT))] {
+                            let reviews = self.prs.as_ref().map_or(0, |s| s.review_count());
+                            let prs = if reviews > 0 { format!("{}  Pull requests  {reviews}", icon::GIT_PULL_REQUEST) } else { format!("{}  Pull requests", icon::GIT_PULL_REQUEST) };
+                            for (v, label) in [(View::PullRequests, prs), (View::Docs, format!("{}  Docs", icon::TREE_STRUCTURE)), (View::History, format!("{}  History", icon::GIT_COMMIT))] {
                                 if tab_button(ui, &label, self.view == v).clicked() && self.view != v {
                                     acts.push(Act::SetView(v));
                                 }
