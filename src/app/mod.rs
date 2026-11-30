@@ -245,6 +245,12 @@ pub struct App {
     ctx: egui::Context,
     /// Pull requests view (loaded when first shown).
     prs: Option<prs_view::PrsState>,
+    /// Background check for changes made outside Kestrel (terminal, editor): repo it ran for and the result.
+    watch: Option<(PathBuf, mpsc::Receiver<String>)>,
+    /// When to check next, and the state seen at the last refresh (empty = not known yet).
+    watch_next: f64,
+    fingerprint: String,
+    focused: bool,
     /// Background checks for review requests and approvals (system notifications).
     alerts: alerts::Alerts,
     /// First-run start screen, until a repo is opened or it is skipped.
@@ -309,6 +315,10 @@ impl App {
             welcome: None,
             prs: None,
             alerts: Default::default(),
+            watch: None,
+            watch_next: 0.0,
+            fingerprint: String::new(),
+            focused: true,
         };
         let mut store: Store = cc
             .storage
@@ -517,6 +527,7 @@ impl App {
 
     fn refresh(&mut self) {
         let Some(repo) = self.repo.clone() else { return };
+        self.fingerprint.clear(); // the next background check records the new state without refreshing again
         if let Some(d) = &mut self.docs {
             d.stale = true; // rescanned when the Docs view is next shown
         }
@@ -728,6 +739,46 @@ impl App {
             Ok(r) => self.gen_msg = Some((r, String::new())),
             Err(e) => self.err(e),
         }
+    }
+
+    /// Refreshes when the repository changed outside Kestrel: checks every 3 s and when the window
+    /// gets focus, on a thread, and refreshes only if the state differs from the last refresh.
+    fn watch_repo(&mut self, ctx: &egui::Context) {
+        let Some(repo) = self.repo.clone() else { return };
+        let focused = ctx.input(|i| i.focused);
+        if focused && !self.focused {
+            self.watch_next = 0.0;
+        }
+        self.focused = focused;
+        ctx.request_repaint_after(std::time::Duration::from_secs(3));
+        if let Some((for_repo, rx)) = &self.watch {
+            let Ok(fp) = rx.try_recv() else { return };
+            let current = *for_repo == repo;
+            self.watch = None;
+            // Skip while Kestrel itself is changing the repository; its own refresh follows.
+            if !current || self.bg_job.is_some() {
+                return;
+            }
+            if self.fingerprint.is_empty() {
+                self.fingerprint = fp;
+            } else if fp != self.fingerprint {
+                self.refresh();
+                self.fingerprint = fp;
+            }
+            return;
+        }
+        if self.now < self.watch_next {
+            return;
+        }
+        self.watch_next = self.now + 3.0;
+        let (tx, rx) = mpsc::channel();
+        let ctx = ctx.clone();
+        let r = repo.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(git::fingerprint(&r));
+            ctx.request_repaint();
+        });
+        self.watch = Some((repo, rx));
     }
 
     fn poll(&mut self) {
@@ -994,6 +1045,7 @@ impl eframe::App for App {
         self.poll();
         self.poll_alerts(ctx);
         self.poll_prs(ctx);
+        self.watch_repo(ctx);
         let mut acts = Vec::new();
         if let Some(p) = ctx.input(|i| i.raw.dropped_files.first().and_then(|f| f.path.clone())) {
             acts.push(Act::OpenPath(p));

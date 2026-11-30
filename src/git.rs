@@ -158,6 +158,22 @@ pub fn branches(repo: &Path) -> Result<Vec<Branch>, String> {
         .collect())
 }
 
+/// Cheap summary of the repository state: refs (HEAD, branches, tags, stash), index and working tree.
+/// Two equal fingerprints mean nothing visible in Kestrel changed.
+pub fn fingerprint(repo: &Path) -> String {
+    [
+        &["rev-parse", "HEAD"][..],
+        &["for-each-ref", "--format=%(objectname) %(refname)"],
+        &["status", "--porcelain=v2", "--branch", "--untracked-files=all"],
+        &["diff", "--numstat"], // content edits to files that were already modified
+        &["stash", "list", "--format=%H"],
+    ]
+    .iter()
+    .map(|args| run(repo, args).unwrap_or_default())
+    .collect::<Vec<_>>()
+    .join("\x1e")
+}
+
 /// Never cleaned up automatically.
 const LONG_LIVED: [&str; 5] = ["main", "master", "develop", "dev", "trunk"];
 
@@ -426,6 +442,41 @@ mod tests {
         .join("\n");
         assert_eq!(stale(&refs, now, 30, &["in-worktree"]), ["old", "feature/old"]);
         assert!(stale(&refs, now, 365, &[]).is_empty());
+    }
+
+    #[test]
+    fn fingerprint_changes_with_commits_edits_and_branches() {
+        let dir = std::env::temp_dir().join(format!("kestrel-fp-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let git = |args: &[&str]| {
+            let out = std::process::Command::new("git")
+                .arg("-C")
+                .arg(&dir)
+                .args(["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"])
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        };
+        git(&["init", "-q", "-b", "main"]);
+        std::fs::write(dir.join("a.txt"), "1\n").unwrap();
+        git(&["add", "a.txt"]);
+        git(&["commit", "-q", "-m", "a"]);
+        let mut seen = vec![fingerprint(&dir)];
+        assert_eq!(fingerprint(&dir), seen[0], "stable when nothing changes");
+        let mut step = |f: &dyn Fn()| {
+            f();
+            let fp = fingerprint(&dir);
+            assert!(!seen.contains(&fp), "state change not detected");
+            seen.push(fp);
+        };
+        step(&|| std::fs::write(dir.join("a.txt"), "2\n").unwrap()); // modified
+        step(&|| std::fs::write(dir.join("a.txt"), "2\n3\n").unwrap()); // modified again
+        step(&|| git(&["commit", "-q", "-am", "b"])); // committed outside the app
+        step(&|| git(&["branch", "feature"]));
+        step(&|| std::fs::write(dir.join("new.txt"), "x").unwrap()); // untracked
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -49,6 +49,9 @@ makes a new folder with:
 default), add it as `origin` and push. If publishing fails, the local repository is kept and the error
 is shown. Kestrel never writes into an existing folder.
 
+Changes made outside Kestrel (commits in a terminal, edits in an editor, another git tool) show up on
+their own within a few seconds, and right away when you switch back to the window.
+
 ## History
 
 - The graph shows every branch, with ref badges, author, short hash and date. Stashes appear as side
