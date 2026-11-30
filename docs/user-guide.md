@@ -12,6 +12,12 @@ Kestrel is a desktop git client with Claude Code built in. It runs on macOS, Win
 - **Claude Code CLI** (`claude`) for the chat panel. Kestrel finds it on `PATH`, in `~/.local/bin`,
   `~/.claude/local`, Homebrew and npm locations, or wherever `CLAUDE_BIN` points.
 
+## First launch
+
+A start screen checks that git and Claude Code are installed and signed in (with links to install or
+sign in), and asks for the name and email to put on commits (empty = your global git config). Open or
+clone a repository, or **Skip for now**; it isn't shown again after that.
+
 ## The window
 
 | Area | What it does |
@@ -38,7 +44,11 @@ Drop a folder onto the window to open it as a repository.
   its changes open in the bottom panel.
 - **Right-click a commit** to copy its hash, check it out (detached), cherry-pick it onto the current
   branch, revert it, or have Claude explain it. The commit header in the bottom panel has **Explain** too.
-- **Right-click a branch** to check it out, merge it, delete it (only if merged), or copy its name.
+- **Right-click a branch** to check it out, merge it, delete it (only if merged), copy its name, or
+  check it out in a **New worktree** (a folder next to the repository, `../<repo>-<branch>`).
+- **Worktrees** in the sidebar lists every working tree of the repository, the one open in this tab in
+  bold. Click one to jump to its branch, double-click to open it in its own tab. Right-click to open it,
+  reveal it in the file manager, copy its path, or remove it (git refuses if it has uncommitted changes).
 - **Right-click a stash** to apply, pop or drop it. Its header in the bottom panel has Apply and Pop too.
 - The filter box in the toolbar filters commits by message, author or hash prefix.
 
@@ -76,6 +86,12 @@ profile switcher. Each profile has:
   Self-hosted GitHub Enterprise and GitLab work by changing the host.
 
 Tokens never reach Claude: it only gets the profile's commit identity and config folder.
+
+**Export…** (bottom of the profile) saves it as a `.kestrel-profile.json` file; **Import profile…** (under
+the profile list) adds it as a new profile. The file has the name, commit identity, repositories and
+Claude Code settings. Integrations are not included, because their tokens stay in this machine's
+credential store, so connect them again after importing. Repositories that don't exist on the importing
+machine are skipped.
 
 ## Docs
 

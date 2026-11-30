@@ -86,7 +86,7 @@ impl App {
                 egui::popup::popup_below_widget(ui, branch_popup, &branch, egui::PopupCloseBehavior::CloseOnClickOutside, |ui| {
                     ui.set_min_width(240.0);
                     ui.label(RichText::new(format!("New branch from {}", self.branch)).color(MUTED).size(12.0));
-                    let r = ui.add(egui::TextEdit::singleline(&mut self.new_branch).hint_text("feature/name").desired_width(f32::INFINITY));
+                    let r = ui.add(field(&mut self.new_branch).hint_text("feature/name").desired_width(f32::INFINITY));
                     r.request_focus();
                     let enter = r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
                     let name = self.new_branch.trim().to_string();
@@ -108,7 +108,7 @@ impl App {
                     ui.painter().rect(fr, CornerRadius::same(8), SURFACE, Stroke::new(1.0_f32, BORDER), StrokeKind::Inside);
                     ui.painter().text(pos2(fr.left() + 12.0, cy), Align2::LEFT_CENTER, icon::MAGNIFYING_GLASS, FontId::proportional(14.0), FAINT);
                     let te = Rect::from_min_max(pos2(fr.left() + 32.0, fr.top() + 6.0), pos2(fr.right() - 8.0, fr.bottom() - 4.0));
-                    ui.put(te, egui::TextEdit::singleline(&mut self.filter).hint_text("Filter commits").frame(false));
+                    ui.put(te, egui::TextEdit::singleline(&mut self.filter).hint_text(if fw < 170.0 { "Filter" } else { "Filter commits" }).frame(false));
                 }
             });
     }

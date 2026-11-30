@@ -22,6 +22,7 @@ Claude Code CLI driven in headless mode.
 | `app/chat.rs` | Claude chat panel |
 | `app/dialogs.rs` | Profiles dialog (identity, Claude Code, integrations) and Clone dialog |
 | `app/docs_view.rs` | Docs view: list, pan/zoom graph, Markdown reader |
+| `app/welcome.rs` | First-run start screen: setup checks, identity, open or clone |
 | `app/widgets.rs` | Small shared widgets |
 | `git.rs` | `git` CLI calls and parsing (log, status, branches, stashes, diffs) |
 | `graph.rs` | Commit graph lane layout |

@@ -159,11 +159,17 @@ pub(super) fn pick(options: &[(&'static str, &'static str)], v: &str) -> &'stati
 
 pub(super) fn combo(ui: &mut egui::Ui, id: &str, value: &mut &'static str, options: &[(&'static str, &'static str)]) {
     let current = options.iter().find(|(v, _)| v == value).map(|(_, l)| *l).unwrap_or("");
-    egui::ComboBox::from_id_salt(id).selected_text(RichText::new(current).size(12.0).color(MUTED)).show_ui(ui, |ui| {
+    egui::ComboBox::from_id_salt(id).selected_text(RichText::new(current).size(12.0).color(MUTED)).icon(chevron).show_ui(ui, |ui| {
         for (v, label) in options {
             ui.selectable_value(value, *v, *label);
         }
     });
+}
+
+fn chevron(ui: &egui::Ui, rect: Rect, _: &egui::style::WidgetVisuals, _open: bool, _: egui::AboveOrBelow) {
+    let c = rect.center();
+    let pts = vec![pos2(c.x - 3.5, c.y - 1.5), pos2(c.x, c.y + 2.0), pos2(c.x + 3.5, c.y - 1.5)];
+    ui.painter().add(egui::Shape::line(pts, Stroke::new(1.5_f32, MUTED)));
 }
 
 /// Lets an empty strip of the window act as the (hidden) titlebar.
@@ -176,4 +182,9 @@ pub(super) fn drag_window(ui: &mut egui::Ui, rect: Rect, id: &str) {
         let max = ui.ctx().input(|i| i.viewport().maximized.unwrap_or(false));
         ui.ctx().send_viewport_cmd(egui::ViewportCommand::Maximized(!max));
     }
+}
+
+/// Single-line text field with room around the text.
+pub(super) fn field(text: &mut String) -> egui::TextEdit<'_> {
+    egui::TextEdit::singleline(text).margin(vec2(8.0, 5.0))
 }

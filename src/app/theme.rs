@@ -176,11 +176,11 @@ pub(super) fn setup_style(ctx: &egui::Context) {
     v.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, TEXT);
     v.widgets.inactive.bg_fill = SURFACE;
     v.widgets.inactive.weak_bg_fill = SURFACE;
-    v.widgets.inactive.bg_stroke = Stroke::NONE;
+    v.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, BORDER_STRONG); // text field borders
     v.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, TEXT);
     v.widgets.hovered.bg_fill = SURFACE_HI;
     v.widgets.hovered.weak_bg_fill = SURFACE_HI;
-    v.widgets.hovered.bg_stroke = Stroke::NONE;
+    v.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, FAINT);
     v.widgets.hovered.fg_stroke = Stroke::new(1.0_f32, TEXT);
     v.widgets.active.bg_fill = BORDER_STRONG;
     v.widgets.active.weak_bg_fill = BORDER_STRONG;
@@ -194,6 +194,7 @@ pub(super) fn setup_style(ctx: &egui::Context) {
     ctx.style_mut(|s| {
         s.spacing.item_spacing = vec2(8.0, 6.0);
         s.spacing.button_padding = vec2(10.0, 5.0);
+        s.spacing.interact_size.y = 26.0;
         s.spacing.menu_margin = Margin::same(6);
         s.interaction.selectable_labels = true;
         s.text_styles = [

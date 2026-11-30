@@ -216,7 +216,10 @@ impl App {
         }
         let font = if selected { bold_font(13.5) } else { FontId::proportional(13.5) };
         let subject_color = if c.stash.is_some() { MUTED } else { TEXT };
-        tp.text(pos2(tx, cy), Align2::LEFT_CENTER, &c.subject, font, subject_color);
+        let mut job = egui::text::LayoutJob::simple_singleline(c.subject.clone(), font, subject_color);
+        job.wrap = egui::text::TextWrapping::truncate_at_width((text_rect.right() - tx - 12.0).max(0.0));
+        let galley = ui.fonts(|f| f.layout_job(job));
+        tp.galley(pos2(tx, cy - galley.size().y / 2.0), galley, subject_color);
 
         if resp.clicked() {
             acts.push(Act::Select(i));

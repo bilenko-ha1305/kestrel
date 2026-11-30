@@ -17,7 +17,7 @@ impl<'a> Tree<'a> {
     }
 }
 
-pub(super) fn branch_row(ui: &mut egui::Ui, b: &Branch, label: &str, depth: usize, selected: bool, acts: &mut Vec<Act>) {
+pub(super) fn branch_row(ui: &mut egui::Ui, b: &Branch, label: &str, depth: usize, selected: bool, repo_name: &str, acts: &mut Vec<Act>) {
     let arrows = {
         let mut s = String::new();
         if b.ahead > 0 {
@@ -54,6 +54,11 @@ pub(super) fn branch_row(ui: &mut egui::Ui, b: &Branch, label: &str, depth: usiz
         }
         if ui.add_enabled(!b.head, egui::Button::new("Merge into current branch")).clicked() {
             acts.push(git_act(&["merge", "--no-edit", &b.name]));
+            ui.close_menu();
+        }
+        if ui.add_enabled(!b.head, egui::Button::new("New worktree")).on_hover_text(format!("Checks it out in ../{repo_name}-…, next to this repository")).clicked() {
+            let dir = format!("../{repo_name}-{}", local_name.replace('/', "-"));
+            acts.push(git_act(&["worktree", "add", &dir, local_name]));
             ui.close_menu();
         }
         if !b.remote && ui.add_enabled(!b.head, egui::Button::new("Delete (safe)")).clicked() {
@@ -111,8 +116,10 @@ pub(super) fn sidebar_row(
         right = r.left() - 4.0;
     }
     let font = if strong { bold_font(13.5) } else { FontId::proportional(13.5) };
-    let lp = ui.painter_at(Rect::from_min_max(pos2(x, rect.top()), pos2(right - 2.0, rect.bottom())));
-    lp.text(pos2(x, cy), Align2::LEFT_CENTER, label, font, TEXT);
+    let mut job = egui::text::LayoutJob::simple_singleline(label.to_string(), font, TEXT);
+    job.wrap = egui::text::TextWrapping::truncate_at_width((right - 4.0 - x).max(0.0));
+    let g = ui.fonts(|f| f.layout_job(job));
+    p.galley(pos2(x, cy - g.size().y / 2.0), g, TEXT);
     resp
 }
 
@@ -166,10 +173,41 @@ impl App {
 
                     if !self.worktrees.is_empty() {
                         section_title(ui, "WORKTREES");
-                        for (path, branch) in &self.worktrees {
-                            let name = Path::new(path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-                            let pill = Pill { text: branch.clone(), fill: SURFACE_HI, fg: MUTED };
-                            sidebar_row(ui, 0, None, icon::TREE_STRUCTURE, FAINT, &name, false, false, &[pill]).on_hover_text(path);
+                        let current = self.repo.as_ref().map(|r| r.display().to_string());
+                        for w in &self.worktrees {
+                            let here = current.as_deref() == Some(w.path.as_str());
+                            let name = Path::new(&w.path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                            let pill = Pill { text: w.branch.clone().unwrap_or_else(|| "detached".into()), fill: SURFACE_HI, fg: MUTED };
+                            let sel = w.branch.is_some() && self.selected_ref == w.branch;
+                            let hint = if here { "open in this tab" } else { "Click to show its branch, double-click to open" };
+                            let r = sidebar_row(ui, 0, None, icon::TREE_STRUCTURE, if here { ACCENT } else { FAINT }, &name, here, sel, &[pill])
+                                .on_hover_text(format!("{}\n{hint}", w.path));
+                            if r.double_clicked() && !here {
+                                acts.push(Act::OpenPath(w.path.clone().into()));
+                            } else if r.clicked() {
+                                if let Some(b) = &w.branch {
+                                    acts.push(Act::SelectRef(b.clone()));
+                                }
+                            }
+                            r.context_menu(|ui| {
+                                if ui.add_enabled(!here, egui::Button::new("Open in a tab")).clicked() {
+                                    acts.push(Act::OpenPath(w.path.clone().into()));
+                                    ui.close_menu();
+                                }
+                                if ui.button("Reveal in file manager").clicked() {
+                                    acts.push(Act::OpenFile(w.path.clone().into()));
+                                    ui.close_menu();
+                                }
+                                if ui.button("Copy path").clicked() {
+                                    acts.push(Act::Copy(w.path.clone()));
+                                    ui.close_menu();
+                                }
+                                // git refuses when it has uncommitted changes, so nothing is lost.
+                                if ui.add_enabled(!w.main && !here, egui::Button::new("Remove worktree")).clicked() {
+                                    acts.push(git_act(&["worktree", "remove", &w.path]));
+                                    ui.close_menu();
+                                }
+                            });
                         }
                     }
 
@@ -305,7 +343,8 @@ impl App {
     pub(super) fn tree_ui(&self, ui: &mut egui::Ui, t: &Tree, key: &str, depth: usize, acts: &mut Vec<Act>) {
         for (seg, node) in &t.kids {
             if let Some(b) = node.leaf {
-                branch_row(ui, b, seg, depth, self.selected_ref.as_deref() == Some(b.name.as_str()), acts);
+                let repo_name = self.repo.as_ref().and_then(|r| r.file_name()).map(|n| n.to_string_lossy()).unwrap_or_default();
+                branch_row(ui, b, seg, depth, self.selected_ref.as_deref() == Some(b.name.as_str()), &repo_name, acts);
             }
         }
         for (seg, node) in &t.kids {

@@ -144,6 +144,27 @@ impl Profile {
         }
     }
 
+    /// JSON for sharing or moving to another machine: identity, repositories and Claude settings.
+    /// Integrations are left out: their tokens stay in this machine's keychain.
+    pub fn export(&self) -> String {
+        let mut p = self.clone();
+        p.id.clear();
+        p.accounts.clear();
+        serde_json::to_string_pretty(&p).unwrap_or_default()
+    }
+
+    /// A new profile (fresh id) from `export` output; repositories missing on this machine are dropped.
+    pub fn import(json: &str) -> Result<Profile, String> {
+        let mut p: Profile = serde_json::from_str(json).map_err(|e| format!("Not a Kestrel profile: {e}"))?;
+        p.id = Profile::new("").id;
+        p.accounts.clear();
+        p.repos.retain(|r| std::path::Path::new(r).is_dir());
+        if !p.active_repo.as_ref().is_some_and(|r| p.repos.contains(r)) {
+            p.active_repo = p.repos.first().cloned();
+        }
+        Ok(p)
+    }
+
     /// Commit identity; empty fields fall back to the user's git config.
     pub fn identity_env(&self) -> Vec<(String, String)> {
         let mut env = vec![];
@@ -202,6 +223,9 @@ impl Profile {
 pub struct Store {
     pub profiles: Vec<Profile>,
     pub active: String,
+    /// The start screen was opened past (a repo opened, or skipped).
+    #[serde(default)]
+    pub welcomed: bool,
 }
 
 fn entry(profile_id: &str, p: Provider) -> Result<keyring::Entry, String> {
@@ -226,6 +250,26 @@ pub fn delete_token(profile_id: &str, p: Provider) {
 mod tests {
     use super::*;
     use std::process::Command;
+
+    #[test]
+    fn export_import_round_trip_without_accounts() {
+        let mut p = Profile::new("Work");
+        p.git_email = "me@work.example".into();
+        p.claude.config_dir = "~/.claude-work".into();
+        let here = std::env::temp_dir().display().to_string();
+        p.repos = vec!["/no/such/repo".into(), here.clone()];
+        p.active_repo = Some("/no/such/repo".into());
+        p.accounts.insert(Provider::GitHub, Account { host: "github.com".into(), login: "me".into(), auth_user: String::new() });
+        let json = p.export();
+        assert!(!json.contains("github.com") && !json.contains(&p.id));
+        let q = Profile::import(&json).unwrap();
+        assert_ne!(q.id, p.id);
+        assert_eq!((q.name.as_str(), q.git_email.as_str(), q.claude.config_dir.as_str()), ("Work", "me@work.example", "~/.claude-work"));
+        assert_eq!(q.repos, vec![here.clone()]);
+        assert_eq!(q.active_repo, Some(here));
+        assert!(q.accounts.is_empty());
+        assert!(Profile::import("{}").is_err());
+    }
 
     #[test]
     fn claude_env_points_at_profile_config_folder_without_tokens() {

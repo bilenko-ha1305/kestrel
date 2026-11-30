@@ -24,6 +24,7 @@ mod detail;
 mod widgets;
 mod docs_view;
 mod image_view;
+mod welcome;
 
 use theme::*;
 use sidebar::*;
@@ -175,7 +176,7 @@ pub struct App {
     selected_ref: Option<String>,
     /// Row briefly highlighted after a jump: (commit index, start time).
     flash: Option<(usize, f64)>,
-    worktrees: Vec<(String, String)>,
+    worktrees: Vec<git::Worktree>,
     staged: Vec<FileChange>,
     unstaged: Vec<FileChange>,
     selected: Option<usize>,
@@ -220,6 +221,8 @@ pub struct App {
     docs: Option<DocsState>,
     /// For creating textures outside of drawing code (image previews).
     ctx: egui::Context,
+    /// First-run start screen, until a repo is opened or it is skipped.
+    welcome: Option<welcome::Welcome>,
 }
 
 impl App {
@@ -276,6 +279,7 @@ impl App {
             view: View::History,
             docs: None,
             ctx: cc.egui_ctx.clone(),
+            welcome: None,
         };
         let mut store: Store = cc
             .storage
@@ -291,6 +295,8 @@ impl App {
             }
             store.profiles.push(p);
         }
+        // Users from before the start screen already have repos: don't greet them.
+        store.welcomed |= store.profiles.iter().any(|p| !p.repos.is_empty());
         if !store.profiles.iter().any(|p| p.id == store.active) {
             store.active = store.profiles[0].id.clone();
         }
@@ -299,6 +305,9 @@ impl App {
         app.activate_profile(&active);
         if let Some(arg) = std::env::args().nth(1) {
             app.open(Path::new(&arg));
+        }
+        if !app.store.welcomed {
+            app.welcome = Some(welcome::Welcome::new(&cc.egui_ctx));
         }
         app
     }
@@ -913,6 +922,18 @@ impl eframe::App for App {
         let mut acts = Vec::new();
         if let Some(p) = ctx.input(|i| i.raw.dropped_files.first().and_then(|f| f.path.clone())) {
             acts.push(Act::OpenPath(p));
+        }
+        if self.welcome.is_some() && self.repo.is_some() {
+            self.finish_welcome();
+        }
+        if self.welcome.is_some() {
+            self.welcome(ctx, &mut acts);
+            self.dialogs(ctx, &mut acts);
+            self.toast(ctx);
+            for a in acts {
+                self.apply(a, ctx);
+            }
+            return;
         }
         let scroll_to = self.scroll_to.take();
         if self.sidebar_open {

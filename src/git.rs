@@ -200,16 +200,25 @@ pub fn insert_stashes(commits: &mut Vec<Commit>, stashes: &[Commit]) {
     }
 }
 
-/// Linked worktrees (not the main one) as (path, branch).
-pub fn worktrees(repo: &Path) -> Vec<(String, String)> {
+pub struct Worktree {
+    pub path: String,
+    /// Checked-out branch; None when detached.
+    pub branch: Option<String>,
+    /// The repository's main working tree (can't be removed).
+    pub main: bool,
+}
+
+/// All working trees of the repository, main one first.
+pub fn worktrees(repo: &Path) -> Vec<Worktree> {
     let out = run(repo, &["worktree", "list", "--porcelain"]).unwrap_or_default();
     out.split("\n\n")
-        .skip(1)
         .filter_map(|block| {
             let path = block.lines().find_map(|l| l.strip_prefix("worktree "))?;
-            let branch = block.lines().find_map(|l| l.strip_prefix("branch refs/heads/")).unwrap_or("detached");
-            Some((path.into(), branch.into()))
+            let branch = block.lines().find_map(|l| l.strip_prefix("branch refs/heads/")).map(String::from);
+            Some(Worktree { path: path.into(), branch, main: false })
         })
+        .enumerate()
+        .map(|(i, w)| Worktree { main: i == 0, ..w })
         .collect()
 }
 
@@ -346,6 +355,35 @@ mod tests {
             subject: String::new(),
             stash: None,
         }
+    }
+
+    #[test]
+    fn worktrees_lists_main_and_linked() {
+        let base = std::env::temp_dir().join(format!("kestrel-wt-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let dir = base.join("main");
+        std::fs::create_dir_all(&dir).unwrap();
+        let git = |args: &[&str]| {
+            let out = std::process::Command::new("git")
+                .arg("-C")
+                .arg(&dir)
+                .args(["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"])
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        };
+        git(&["init", "-q", "-b", "main"]);
+        git(&["commit", "-q", "--allow-empty", "-m", "a"]);
+        git(&["worktree", "add", "-q", "-b", "feature/x", "../linked"]);
+        git(&["worktree", "add", "-q", "--detach", "../detached"]);
+        let wts = worktrees(&dir);
+        let _ = std::fs::remove_dir_all(&base);
+        let got: Vec<(&str, Option<&str>, bool)> = wts
+            .iter()
+            .map(|w| (Path::new(&w.path).file_name().unwrap().to_str().unwrap(), w.branch.as_deref(), w.main))
+            .collect();
+        assert_eq!(got, [("main", Some("main"), true), ("detached", None, false), ("linked", Some("feature/x"), false)]);
     }
 
     #[test]

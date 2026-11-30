@@ -157,7 +157,7 @@ fn docs_list(ctx: &egui::Context, st: &mut DocsState, acts: &mut Vec<Act>) {
                 });
             });
             ui.add_space(6.0);
-            ui.add(egui::TextEdit::singleline(&mut st.filter).hint_text(format!("{}  Filter by title or path", icon::MAGNIFYING_GLASS)).desired_width(f32::INFINITY));
+            ui.add(field(&mut st.filter).hint_text(format!("{}  Filter by title or path", icon::MAGNIFYING_GLASS)).desired_width(f32::INFINITY));
             ui.add_space(6.0);
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;

@@ -131,6 +131,19 @@ impl App {
                         d.sel = self.store.profiles.len() - 1;
                         d.drafts.clear();
                     }
+                    if ui.add(egui::Button::new(RichText::new(format!("{}  Import profile…", icon::DOWNLOAD_SIMPLE)).color(ACCENT)).frame(false)).clicked() {
+                        if let Some(path) = rfd::FileDialog::new().set_title("Import profile").add_filter("Kestrel profile", &["json"]).pick_file() {
+                            match std::fs::read_to_string(&path).map_err(|e| e.to_string()).and_then(|j| Profile::import(&j)) {
+                                Ok(p) => {
+                                    self.ok(format!("Imported {}", p.name));
+                                    self.store.profiles.push(p);
+                                    d.sel = self.store.profiles.len() - 1;
+                                    d.drafts.clear();
+                                }
+                                Err(e) => self.err(e),
+                            }
+                        }
+                    }
                 });
                 ui.add(egui::Separator::default().vertical().spacing(20.0));
                 ui.vertical(|ui| self.profile_form(ui, d, acts, &mut keep));
@@ -157,12 +170,12 @@ impl App {
         {
             let p = &mut self.store.profiles[i];
             field_label(ui, "Profile name");
-            ui.add(egui::TextEdit::singleline(&mut p.name).desired_width(f32::INFINITY));
+            ui.add(field(&mut p.name).desired_width(f32::INFINITY));
             ui.add_space(6.0);
             field_label(ui, "Commit as");
             ui.horizontal(|ui| {
-                ui.add(egui::TextEdit::singleline(&mut p.git_name).hint_text("Name").desired_width(170.0));
-                ui.add(egui::TextEdit::singleline(&mut p.git_email).hint_text("email@example.com").desired_width(f32::INFINITY));
+                ui.add(field(&mut p.git_name).hint_text("Name").desired_width(170.0));
+                ui.add(field(&mut p.git_email).hint_text("email@example.com").desired_width(f32::INFINITY));
             });
             ui.label(RichText::new("Leave empty to use your git config.").size(11.5).color(FAINT));
         }
@@ -203,6 +216,17 @@ impl App {
                 if !is_active && ui.add(egui::Button::new("Switch to this profile").corner_radius(6)).clicked() {
                     acts.push(Act::SwitchProfile(self.store.profiles[i].id.clone()));
                     *keep = false;
+                }
+                let export = egui::Button::new(format!("{}  Export…", icon::UPLOAD_SIMPLE)).corner_radius(6);
+                if ui.add(export).on_hover_text("Save as a file to import elsewhere. Integration tokens are not included.").clicked() {
+                    let p = &self.store.profiles[i];
+                    let file = format!("{}.kestrel-profile.json", p.name.trim().replace(['/', '\\', ':'], "-"));
+                    if let Some(path) = rfd::FileDialog::new().set_title("Export profile").set_file_name(file).add_filter("Kestrel profile", &["json"]).save_file() {
+                        match std::fs::write(&path, p.export()) {
+                            Ok(()) => self.ok(format!("Exported to {}", path.display())),
+                            Err(e) => self.err(format!("Could not export: {e}")),
+                        }
+                    }
                 }
             });
         });
@@ -270,7 +294,7 @@ impl App {
             let c = &mut self.store.profiles[i].claude;
             ui.horizontal(|ui| {
                 let w = (ui.available_width() - 80.0).max(80.0);
-                ui.add(egui::TextEdit::singleline(&mut c.config_dir).hint_text("Default config folder (~/.claude)").desired_width(w))
+                ui.add(field(&mut c.config_dir).hint_text("Default config folder (~/.claude)").desired_width(w))
                     .on_hover_text("CLAUDE_CONFIG_DIR: sign-in, settings, MCP servers and chat history");
                 if ui.add(egui::Button::new("Choose…").corner_radius(6)).clicked() {
                     if let Some(p) = rfd::FileDialog::new().set_title("Claude config folder").pick_folder() {
@@ -319,13 +343,13 @@ impl App {
             ui.add_space(4.0);
             ui.horizontal(|ui| {
                 if prov == Provider::Bitbucket {
-                    ui.add(egui::TextEdit::singleline(&mut draft.user).hint_text("Username").desired_width(130.0));
+                    ui.add(field(&mut draft.user).hint_text("Username").desired_width(130.0));
                 } else {
-                    ui.add(egui::TextEdit::singleline(&mut draft.host).hint_text("Host").desired_width(130.0)).on_hover_text("Change for self-hosted / Enterprise");
+                    ui.add(field(&mut draft.host).hint_text("Host").desired_width(130.0)).on_hover_text("Change for self-hosted / Enterprise");
                 }
                 let w = (ui.available_width() - 90.0).max(80.0);
                 let hint = if prov == Provider::Bitbucket { "App password" } else { "Access token" };
-                ui.add(egui::TextEdit::singleline(&mut draft.token).password(true).hint_text(hint).desired_width(w));
+                ui.add(field(&mut draft.token).password(true).hint_text(hint).desired_width(w));
                 let ready = !draft.token.trim().is_empty() && (prov != Provider::Bitbucket || !draft.user.trim().is_empty());
                 if busy {
                     ui.spinner();
@@ -386,7 +410,7 @@ impl App {
             });
             ui.add_space(10.0);
             field_label(ui, "Repository URL");
-            ui.add(egui::TextEdit::singleline(&mut d.url).hint_text("https://github.com/owner/repo.git").desired_width(f32::INFINITY));
+            ui.add(field(&mut d.url).hint_text("https://github.com/owner/repo.git").desired_width(f32::INFINITY));
             ui.add_space(8.0);
             field_label(ui, "Clone into");
             ui.horizontal(|ui| {
@@ -411,7 +435,7 @@ impl App {
                         ui.spinner();
                     }
                 });
-                ui.add(egui::TextEdit::singleline(&mut d.filter).hint_text("Search repositories").desired_width(f32::INFINITY));
+                ui.add(field(&mut d.filter).hint_text("Search repositories").desired_width(f32::INFINITY));
                 ui.add_space(4.0);
                 let q = d.filter.to_lowercase();
                 egui::ScrollArea::vertical().id_salt("clone_list").max_height(240.0).auto_shrink([false, true]).show(ui, |ui| {
