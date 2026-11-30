@@ -42,8 +42,12 @@ impl App {
                 let idle = has_repo && self.bg_job.is_none();
                 let busy = self.bg_job.as_ref().map(|(l, _)| *l);
                 let ahead = self.ahead_behind.map(|x| x.1).unwrap_or(0);
-                let (bw, n) = (64.0, 5.0);
-                let mut x = (full.center().x - bw * n / 2.0).max(left + 180.0);
+                // Centered; on narrow windows the buttons shrink and move left so they never reach
+                // the Claude button on the right.
+                let n = 5.0;
+                let right_limit = full.right() - TOOL_W - 8.0;
+                let bw = ((right_limit - left - 150.0) / n).clamp(48.0, TOOL_W);
+                let mut x = (full.center().x - bw * n / 2.0).min(right_limit - bw * n).max(left + 150.0);
                 let mut slot = || {
                     let r = Rect::from_min_size(pos2(x, cy - 21.0), vec2(bw, 42.0));
                     x += bw;
@@ -98,7 +102,7 @@ impl App {
                 });
 
                 // Right: Claude toggle and commit filter.
-                let chat_r = Rect::from_min_size(pos2(full.right() - bw, cy - 21.0), vec2(bw, 42.0));
+                let chat_r = Rect::from_min_size(pos2(full.right() - TOOL_W, cy - 21.0), vec2(TOOL_W, 42.0));
                 if tool_button(ui, chat_r, "Claude", icon::SPARKLE, None, true, self.running.is_some() && !self.chat_open).clicked() {
                     acts.push(Act::ToggleChat);
                 }

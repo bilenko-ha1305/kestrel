@@ -31,6 +31,24 @@ clone a repository, or **Skip for now**; it isn't shown again after that.
 
 Drop a folder onto the window to open it as a repository.
 
+## Creating a repository
+
+**Create repository…** (in the **+** menu of the repo tabs, on the empty window and on the start screen)
+makes a new folder with:
+
+- **.gitignore** for the stacks you pick (Rust, Node, Python, Go, Java, Kotlin / Android, .NET,
+  Swift / Xcode, C / C++, Ruby, PHP, Flutter / Dart), always including OS and editor files
+  (`.DS_Store`, `.idea/`, `.vscode/`, `.env`);
+- **LICENSE**: MIT, Apache 2.0, GNU GPL v3, BSD 3-Clause, Mozilla Public 2.0, The Unlicense, or none,
+  with the year and your name (the profile's commit name, else git's `user.name`) filled in. The GPL
+  text is downloaded from GitHub's license list; the others come with Kestrel;
+- **README.md** with the name, description and license;
+- `git init` on `main` and an **Initial commit**.
+
+**Publish** can also create the repository on a connected GitHub or GitLab account (private by
+default), add it as `origin` and push. If publishing fails, the local repository is kept and the error
+is shown. Kestrel never writes into an existing folder.
+
 ## History
 
 - The graph shows every branch, with ref badges, author, short hash and date. Stashes appear as side

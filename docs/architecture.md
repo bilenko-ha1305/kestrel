@@ -24,15 +24,17 @@ Claude Code CLI driven in headless mode.
 | `app/docs_view.rs` | Docs view: list, pan/zoom graph, Markdown reader |
 | `app/prs_view.rs` | Pull requests: lists (yours, review requested) and one PR in detail: checks, description, files, review |
 | `app/alerts.rs` | Background check for review requests and approvals; system notifications |
+| `app/create_repo.rs` | Create repository dialog |
 | `app/release.rs` | Create release dialog |
 | `app/welcome.rs` | First-run start screen: setup checks, identity, open or clone |
 | `app/widgets.rs` | Small shared widgets |
 | `git.rs` | `git` CLI calls and parsing (log, status, branches, stashes, diffs) |
 | `graph.rs` | Commit graph lane layout |
 | `docs.rs` | Doc scanning, classification, dependency resolution and layered layout |
+| `templates.rs` | New repository files (.gitignore per stack, README, bundled licenses in `assets/licenses/`) and creating it |
 | `claude.rs` | Runs `claude -p --output-format stream-json` and turns its events into `Ev`s |
 | `profiles.rs` | Profiles, Claude settings, credential env for git, token storage |
-| `api.rs` | GitHub / GitLab / Bitbucket REST: verify a token, list repositories, create releases, pull requests (list, detail, checks, reviews) |
+| `api.rs` | GitHub / GitLab / Bitbucket REST: verify a token, list repositories, create releases and repositories, pull requests (list, detail, checks, reviews) |
 | `platform.rs` | OS differences: home folder, console-less processes, opening files and terminals, notifications |
 
 ## UI pattern: collect actions, apply afterwards

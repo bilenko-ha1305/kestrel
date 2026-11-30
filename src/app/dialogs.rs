@@ -23,6 +23,12 @@ pub(super) fn field_label(ui: &mut egui::Ui, text: &str) {
     ui.label(RichText::new(text).size(12.0).color(pal().muted));
 }
 
+/// Default folder for new and cloned repositories: ~/Developer, ~/Projects or ~/Code if present.
+pub(super) fn dest_parent() -> PathBuf {
+    let home = crate::platform::home();
+    ["Developer", "Projects", "Code"].iter().map(|d| home.join(d)).find(|d| d.is_dir()).unwrap_or(home)
+}
+
 /// Folder name `git clone` would create for a URL.
 pub(super) fn dest_name(url: &str) -> Option<String> {
     let last = url.trim().trim_end_matches('/').rsplit(['/', ':']).next()?;
@@ -70,6 +76,7 @@ impl App {
         let keep = match &mut d {
             Dialog::Profiles(p) => self.profiles_dialog(ctx, p, acts),
             Dialog::Clone(c) => self.clone_dialog(ctx, c, acts),
+            Dialog::Create(c) => self.create_dialog(ctx, c, acts),
             Dialog::Release(r) => self.release_dialog(ctx, r, acts),
         };
         if keep && self.dialog.is_none() {

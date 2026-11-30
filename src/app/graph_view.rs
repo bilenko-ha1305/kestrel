@@ -52,13 +52,16 @@ impl App {
                         ui.label(RichText::new("or drop a folder onto this window").color(pal().muted));
                         ui.add_space(12.0);
                         ui.horizontal(|ui| {
-                            let w = 150.0 * 2.0 + 8.0;
+                            let w = 150.0 * 3.0 + 16.0;
                             ui.add_space((ui.available_width() - w) / 2.0);
                             if ui.add_sized([150.0, 30.0], egui::Button::new("Open repository…")).clicked() {
                                 acts.push(Act::Open);
                             }
                             if ui.add_sized([150.0, 30.0], egui::Button::new("Clone repository…")).clicked() {
                                 acts.push(Act::OpenClone);
+                            }
+                            if ui.add_sized([150.0, 30.0], egui::Button::new("Create repository…")).clicked() {
+                                acts.push(Act::OpenCreate);
                             }
                         });
                     });

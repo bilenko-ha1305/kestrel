@@ -202,6 +202,9 @@ pub(super) const LANES: [Color32; 8] = [
 
 pub(super) const TOOLBAR_H: f32 = 52.0;
 
+/// Width of a toolbar button (icon over label).
+pub(super) const TOOL_W: f32 = 64.0;
+
 pub(super) const ROW_H: f32 = 26.0;
 
 pub(super) const LANE_W: f32 = 14.0;

@@ -399,6 +399,35 @@ pub fn approved_prs(c: &Creds) -> Result<Vec<PullRequest>, String> {
     }
 }
 
+/// Creates an empty repository on the account; returns its HTTPS clone URL.
+pub fn create_repo(c: &Creds, name: &str, description: &str, private: bool) -> Result<String, String> {
+    match c.provider {
+        Provider::GitHub => {
+            let v = request(c, "POST", "/user/repos", Some(serde_json::json!({ "name": name, "description": description, "private": private })))?;
+            v["clone_url"].as_str().map(String::from).ok_or_else(|| "Unexpected response from GitHub".into())
+        }
+        Provider::GitLab => {
+            let body = serde_json::json!({ "name": name, "path": name, "description": description, "visibility": if private { "private" } else { "public" } });
+            let v = request(c, "POST", "/projects", Some(body))?;
+            v["http_url_to_repo"].as_str().map(String::from).ok_or_else(|| "Unexpected response from GitLab".into())
+        }
+        Provider::Bitbucket => Err("Creating Bitbucket repositories isn't supported yet.".into()),
+    }
+}
+
+/// License text from GitHub's public license list (for licenses not bundled with the app).
+pub fn license_text(spdx: &str) -> Result<String, String> {
+    let url = format!("https://api.github.com/licenses/{}", spdx.to_lowercase());
+    let v: Value = ureq::get(&url)
+        .set("User-Agent", "kestrel")
+        .timeout(std::time::Duration::from_secs(20))
+        .call()
+        .map_err(|e| format!("Could not download the {spdx} license: {e}"))?
+        .into_json()
+        .map_err(|e| e.to_string())?;
+    v["body"].as_str().map(String::from).ok_or_else(|| format!("No text for the {spdx} license"))
+}
+
 fn day(v: &Value) -> String {
     v.as_str().unwrap_or_default().chars().take(10).collect()
 }

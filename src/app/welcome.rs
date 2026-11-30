@@ -160,13 +160,16 @@ impl App {
                     ui.add_space(20.0);
                     ui.horizontal(|ui| {
                         let bw = 170.0;
-                        ui.add_space((ui.available_width() - bw * 2.0 - 10.0) / 2.0);
+                        ui.add_space((ui.available_width() - bw * 3.0 - 20.0) / 2.0);
                         let open = egui::Button::new(RichText::new(format!("{}  Open repository…", icon::FOLDER_OPEN)).color(pal().on_accent)).fill(pal().accent);
                         if ui.add_sized([bw, 34.0], open).clicked() {
                             acts.push(Act::Open);
                         }
                         if ui.add_sized([bw, 34.0], egui::Button::new(format!("{}  Clone repository…", icon::DOWNLOAD_SIMPLE)).fill(pal().bg).stroke(Stroke::new(1.0_f32, pal().border_strong))).clicked() {
                             acts.push(Act::OpenClone);
+                        }
+                        if ui.add_sized([bw, 34.0], egui::Button::new(format!("{}  Create repository…", icon::FOLDER_PLUS)).fill(pal().bg).stroke(Stroke::new(1.0_f32, pal().border_strong))).clicked() {
+                            acts.push(Act::OpenCreate);
                         }
                     });
                     ui.add_space(8.0);

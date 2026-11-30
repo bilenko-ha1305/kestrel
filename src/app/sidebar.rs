@@ -325,7 +325,7 @@ impl App {
                         }
                         tab.on_hover_text(r);
                     }
-                    let plus = icon_button(ui, icon::PLUS, false).on_hover_text("Open or clone a repository");
+                    let plus = icon_button(ui, icon::PLUS, false).on_hover_text("Open, clone or create a repository");
                     let popup = ui.make_persistent_id("add_repo_popup");
                     if plus.clicked() {
                         ui.memory_mut(|m| m.toggle_popup(popup));
@@ -337,6 +337,9 @@ impl App {
                         }
                         if ui.add(egui::Button::new(format!("{}   Clone repository…", icon::DOWNLOAD_SIMPLE)).frame(false)).clicked() {
                             acts.push(Act::OpenClone);
+                        }
+                        if ui.add(egui::Button::new(format!("{}   Create repository…", icon::FOLDER_PLUS)).frame(false)).clicked() {
+                            acts.push(Act::OpenCreate);
                         }
                     });
                     if self.repo.is_some() {

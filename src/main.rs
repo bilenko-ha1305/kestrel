@@ -9,6 +9,7 @@ mod git;
 mod graph;
 mod platform;
 mod profiles;
+mod templates;
 
 use eframe::egui;
 

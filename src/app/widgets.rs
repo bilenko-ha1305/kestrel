@@ -184,6 +184,13 @@ pub(super) fn drag_window(ui: &mut egui::Ui, rect: Rect, id: &str) {
     }
 }
 
+/// Toggle chip: bordered, filled when on.
+pub(super) fn chip(ui: &mut egui::Ui, label: &str, on: bool) -> Response {
+    let text = RichText::new(label).size(12.5).color(if on { pal().accent } else { pal().text });
+    let stroke = Stroke::new(1.0_f32, if on { pal().accent } else { pal().border_strong });
+    ui.add(egui::Button::new(text).fill(if on { pal().file_sel } else { pal().bg }).stroke(stroke).corner_radius(12))
+}
+
 /// Single-line text field with room around the text.
 pub(super) fn field(text: &mut String) -> egui::TextEdit<'_> {
     egui::TextEdit::singleline(text).margin(vec2(8.0, 5.0))

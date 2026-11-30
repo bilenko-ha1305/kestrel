@@ -28,6 +28,7 @@ mod welcome;
 mod release;
 mod prs_view;
 mod alerts;
+mod create_repo;
 
 use theme::*;
 use sidebar::*;
@@ -120,12 +121,14 @@ struct CloneDlg {
 enum Dialog {
     Profiles(ProfilesDlg),
     Clone(CloneDlg),
+    Create(create_repo::CreateDlg),
     Release(release::ReleaseDlg),
 }
 
 enum Act {
     Open,
     OpenClone,
+    OpenCreate,
     SwitchRepo(String),
     CloseRepo(String),
     SwitchProfile(String),
@@ -405,8 +408,7 @@ impl App {
     }
 
     fn open_clone_dialog(&mut self, ctx: &egui::Context) {
-        let home = crate::platform::home();
-        let parent = ["Developer", "Projects", "Code"].iter().map(|d| home.join(d)).find(|d| d.is_dir()).unwrap_or(home);
+        let parent = dialogs::dest_parent();
         let p = self.profile();
         let creds: Vec<api::Creds> = p
             .accounts
@@ -797,6 +799,7 @@ impl App {
             }
             Act::OpenPath(p) => self.open(&p),
             Act::OpenClone => self.open_clone_dialog(ctx),
+            Act::OpenCreate => self.open_create_dialog(),
             Act::SwitchRepo(r) => self.open(Path::new(&r)),
             Act::CloseRepo(r) => {
                 let p = self.profile_mut();
