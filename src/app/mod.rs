@@ -25,6 +25,7 @@ mod widgets;
 mod docs_view;
 mod image_view;
 mod welcome;
+mod release;
 
 use theme::*;
 use sidebar::*;
@@ -116,6 +117,7 @@ struct CloneDlg {
 enum Dialog {
     Profiles(ProfilesDlg),
     Clone(CloneDlg),
+    Release(release::ReleaseDlg),
 }
 
 enum Act {
@@ -158,6 +160,8 @@ enum Act {
     OpenImage,
     /// Delete stale merged branches now (from settings).
     CleanupBranches,
+    /// Open the release dialog for a commit hash or tag.
+    NewRelease(String),
 }
 
 fn git_act(args: &[&str]) -> Act {
@@ -905,6 +909,7 @@ impl App {
                 ctx.memory_mut(|m| m.request_focus(Id::new("chat_input")));
             }
             Act::CleanupBranches => self.cleanup_branches(true),
+            Act::NewRelease(target) => self.open_release_dialog(target),
             Act::OpenImage => {
                 if self.image_preview.is_some() {
                     self.image_viewer = Some(image_view::Viewer::new());

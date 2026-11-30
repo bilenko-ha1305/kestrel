@@ -1,9 +1,10 @@
-//! Minimal GitHub / GitLab / Bitbucket REST calls: who am I, and which repos can I clone.
+//! Minimal GitHub / GitLab / Bitbucket REST calls: who am I, which repos can I clone, create a release.
 
 use serde_json::Value;
 
 use crate::profiles::Provider;
 
+#[derive(Clone)]
 pub struct Creds {
     pub provider: Provider,
     pub host: String,
@@ -28,19 +29,37 @@ fn api_base(c: &Creds) -> String {
 }
 
 fn get(c: &Creds, path: &str) -> Result<Value, String> {
+    request(c, "GET", path, None)
+}
+
+fn request(c: &Creds, method: &str, path: &str, body: Option<Value>) -> Result<Value, String> {
     let url = format!("{}{path}", api_base(c));
-    let req = ureq::get(&url).set("User-Agent", "kestrel").set("Accept", "application/json");
+    let req = ureq::request(method, &url).set("User-Agent", "kestrel").set("Accept", "application/json");
     let req = match c.provider {
         Provider::GitHub => req.set("Authorization", &format!("Bearer {}", c.token)),
         Provider::GitLab => req.set("PRIVATE-TOKEN", &c.token),
         Provider::Bitbucket => req.set("Authorization", &format!("Basic {}", base64(&format!("{}:{}", c.user, c.token)))),
     };
-    match req.timeout(std::time::Duration::from_secs(20)).call() {
+    let req = req.timeout(std::time::Duration::from_secs(20));
+    let res = match body {
+        Some(b) => req.send_json(b),
+        None => req.call(),
+    };
+    match res {
         Ok(resp) => resp.into_json::<Value>().map_err(|e| e.to_string()),
         Err(ureq::Error::Status(401, _)) | Err(ureq::Error::Status(403, _)) => {
             Err("The token was rejected. Check it and its permissions.".into())
         }
-        Err(ureq::Error::Status(code, _)) => Err(format!("{} returned HTTP {code}", c.provider.label())),
+        Err(ureq::Error::Status(code, resp)) => {
+            // GitHub/GitLab explain 4xx errors (e.g. "tag_name already_exists") in the body.
+            let v: Value = resp.into_json().unwrap_or_default();
+            let why = [&v["errors"][0]["code"], &v["errors"][0]["field"], &v["message"]]
+                .iter()
+                .filter_map(|x| x.as_str())
+                .collect::<Vec<_>>()
+                .join(" ");
+            Err(if why.is_empty() { format!("{} returned HTTP {code}", c.provider.label()) } else { format!("{}: {why}", c.provider.label()) })
+        }
         Err(e) => Err(format!("Could not reach {}: {e}", c.host)),
     }
 }
@@ -95,6 +114,55 @@ pub fn list_repos(c: &Creds) -> Result<Vec<RemoteRepo>, String> {
     })
 }
 
+/// Host and "owner/repo" path of a remote URL (https, ssh or scp-like).
+pub fn remote_project(url: &str) -> Option<(String, String)> {
+    let u = url.trim().trim_end_matches('/').trim_end_matches(".git");
+    let rest = match u.split_once("://") {
+        Some((_, r)) => r.to_string(),
+        None => u.replacen(':', "/", 1), // git@host:owner/repo
+    };
+    // Drop "user@" before the host.
+    let rest = match (rest.find('@'), rest.find('/')) {
+        (Some(at), Some(slash)) if at < slash => rest[at + 1..].to_string(),
+        _ => rest,
+    };
+    let (host, path) = rest.split_once('/')?;
+    let host = host.split(':').next()?.to_string(); // drop a port
+    (!host.is_empty() && path.contains('/')).then(|| (host, path.to_string()))
+}
+
+pub struct NewRelease {
+    pub tag: String,
+    /// Commit hash or existing tag the release points at.
+    pub target: String,
+    pub title: String,
+    pub notes: String,
+    pub draft: bool,
+    pub prerelease: bool,
+}
+
+/// Creates the release (and its tag, if new) on the host; returns its web page.
+pub fn create_release(c: &Creds, project: &str, r: &NewRelease) -> Result<String, String> {
+    let s = |v: &Value| v.as_str().map(String::from);
+    match c.provider {
+        Provider::GitHub => {
+            let body = serde_json::json!({
+                "tag_name": r.tag, "target_commitish": r.target, "name": r.title,
+                "body": r.notes, "draft": r.draft, "prerelease": r.prerelease,
+            });
+            let v = request(c, "POST", &format!("/repos/{project}/releases"), Some(body))?;
+            s(&v["html_url"]).ok_or_else(|| "Unexpected response from GitHub".into())
+        }
+        Provider::GitLab => {
+            let body = serde_json::json!({ "tag_name": r.tag, "ref": r.target, "name": r.title, "description": r.notes });
+            let id = project.replace('/', "%2F");
+            let v = request(c, "POST", &format!("/projects/{id}/releases"), Some(body))?;
+            Ok(s(&v["_links"]["self"]).unwrap_or_else(|| format!("https://{}/{project}/-/releases", c.host)))
+        }
+        Provider::Bitbucket => Err("Bitbucket has no releases. Create and push a tag instead.".into()),
+    }
+}
+
 fn base64(input: &str) -> String {
     const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let b = input.as_bytes();
@@ -114,6 +182,17 @@ fn base64(input: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn remote_project_parses_common_url_forms() {
+        let p = |u| super::remote_project(u).map(|(h, p)| format!("{h} {p}"));
+        assert_eq!(p("https://github.com/acme/shop.git").as_deref(), Some("github.com acme/shop"));
+        assert_eq!(p("https://user@bitbucket.org/acme/shop.git").as_deref(), Some("bitbucket.org acme/shop"));
+        assert_eq!(p("git@github.com:acme/shop.git").as_deref(), Some("github.com acme/shop"));
+        assert_eq!(p("ssh://git@gitlab.example.com:2222/group/sub/shop.git").as_deref(), Some("gitlab.example.com group/sub/shop"));
+        assert_eq!(p("https://gitlab.com/group/shop/").as_deref(), Some("gitlab.com group/shop"));
+        assert_eq!(p("/local/path/repo"), None);
+    }
+
     #[test]
     fn base64_matches_rfc4648() {
         assert_eq!(super::base64("user:pass"), "dXNlcjpwYXNz");

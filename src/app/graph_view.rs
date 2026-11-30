@@ -245,6 +245,10 @@ impl App {
                 acts.push(git_act(&["revert", "--no-edit", &c.hash]));
                 ui.close_menu();
             }
+            if ui.button("Create release…").clicked() {
+                acts.push(Act::NewRelease(c.hash.clone()));
+                ui.close_menu();
+            }
             ui.separator();
             if ui.add_enabled(self.running.is_none(), egui::Button::new("Explain with Claude")).clicked() {
                 acts.push(Act::Select(i));

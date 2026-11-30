@@ -70,6 +70,7 @@ impl App {
         let keep = match &mut d {
             Dialog::Profiles(p) => self.profiles_dialog(ctx, p, acts),
             Dialog::Clone(c) => self.clone_dialog(ctx, c, acts),
+            Dialog::Release(r) => self.release_dialog(ctx, r, acts),
         };
         if keep && self.dialog.is_none() {
             self.dialog = Some(d);

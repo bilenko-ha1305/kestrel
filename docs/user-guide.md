@@ -49,6 +49,12 @@ Drop a folder onto the window to open it as a repository.
 - **Worktrees** in the sidebar lists every working tree of the repository, the one open in this tab in
   bold. Click one to jump to its branch, double-click to open it in its own tab. Right-click to open it,
   reveal it in the file manager, copy its path, or remove it (git refuses if it has uncommitted changes).
+- **Create release…** (right-click a commit or a tag) publishes a GitHub or GitLab release using the
+  profile's connected account for the remote's host (`origin`). The tag is prefilled with the next
+  version after the previous tag (`v1.2.3` → `v1.2.4`), and the notes with the commit subjects since
+  that tag. GitHub also has Draft and Pre-release. The host creates the tag if it's new, so the commit
+  must be pushed first. The release page opens in the browser and the tag is fetched. Bitbucket has
+  no releases.
 - **Right-click a stash** to apply, pop or drop it. Its header in the bottom panel has Apply and Pop too.
 - The filter box in the toolbar filters commits by message, author or hash prefix.
 

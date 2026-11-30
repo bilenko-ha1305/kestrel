@@ -224,6 +224,10 @@ impl App {
                                     acts.push(git_act(&["switch", "--detach", t]));
                                     ui.close_menu();
                                 }
+                                if ui.button("Create release…").clicked() {
+                                    acts.push(Act::NewRelease(t.clone()));
+                                    ui.close_menu();
+                                }
                                 if ui.button("Copy name").clicked() {
                                     acts.push(Act::Copy(t.clone()));
                                     ui.close_menu();
