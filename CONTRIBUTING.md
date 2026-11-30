@@ -46,7 +46,7 @@ most:
   ([Architecture](docs/architecture.md)).
 - **Repository operations use the `git` CLI** through `git::run` / `git::output`, never libgit2.
 - **OS-specific code goes in `src/platform.rs`**; start processes with `platform::command`.
-- **Use the design tokens** in `src/app/theme.rs`. The look is light, minimal and macOS-like.
+- **Use the palette** in `src/app/theme.rs` (`pal().…`) so colors work in light and dark mode.
 - **Tokens never reach Claude or command arguments**: they go to git only through environment
   variables.
 - **Add tests** next to the code for parsing and layout logic, which is kept free of UI code.

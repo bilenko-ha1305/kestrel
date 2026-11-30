@@ -13,7 +13,7 @@ pub(super) fn badge(p: &egui::Painter, x: f32, cy: f32, label: &str, ic: Option<
         p.text(pos2(r.left() + 10.0, cy), Align2::CENTER_CENTER, ic, FontId::proportional(12.0), fg);
         p.vline(r.left() + 19.5, r.y_range().shrink(3.0), Stroke::new(1.0_f32, stroke));
     } else if dot {
-        p.circle_filled(pos2(r.left() + 8.5, cy), 3.5, ORANGE);
+        p.circle_filled(pos2(r.left() + 8.5, cy), 3.5, pal().orange);
     }
     p.galley(pos2(r.left() + lead, cy - g.size().y / 2.0), g, fg);
     r.right()
@@ -21,10 +21,10 @@ pub(super) fn badge(p: &egui::Painter, x: f32, cy: f32, label: &str, ic: Option<
 
 pub(super) fn avatar(p: &egui::Painter, c: egui::Pos2, name: &str) {
     let h = name.bytes().fold(7u32, |a, b| a.wrapping_mul(31).wrapping_add(b as u32));
-    let color = mix(LANES[h as usize % LANES.len()], BG, 0.15);
+    let color = mix(LANES[h as usize % LANES.len()], pal().bg, 0.15);
     p.circle_filled(c, 8.0, color);
     let initials: String = name.split_whitespace().filter_map(|w| w.chars().next()).take(2).collect::<String>().to_uppercase();
-    p.text(c, Align2::CENTER_CENTER, initials, bold_font(7.5), ON_ACCENT);
+    p.text(c, Align2::CENTER_CENTER, initials, bold_font(7.5), pal().on_accent);
 }
 
 pub(super) fn edge(p: &egui::Painter, a: egui::Pos2, b: egui::Pos2, color: Color32) {
@@ -41,15 +41,15 @@ pub(super) fn edge(p: &egui::Painter, a: egui::Pos2, b: egui::Pos2, color: Color
 impl App {
     pub(super) fn graph_panel(&self, ctx: &egui::Context, acts: &mut Vec<Act>, scroll_to: Option<usize>) {
         egui::CentralPanel::default()
-            .frame(egui::Frame::new().fill(BG).inner_margin(Margin { left: 8, right: 8, top: 6, bottom: 0 }))
+            .frame(egui::Frame::new().fill(pal().bg).inner_margin(Margin { left: 8, right: 8, top: 6, bottom: 0 }))
             .show(ctx, |ui| {
                 if self.repo.is_none() {
                     ui.vertical_centered(|ui| {
                         ui.add_space(ui.available_height() * 0.38);
-                        ui.label(RichText::new(icon::GIT_BRANCH).size(36.0).color(BORDER_STRONG));
+                        ui.label(RichText::new(icon::GIT_BRANCH).size(36.0).color(pal().border_strong));
                         ui.add_space(8.0);
-                        ui.label(bold("Open a git repository").size(17.0).color(TEXT));
-                        ui.label(RichText::new("or drop a folder onto this window").color(MUTED));
+                        ui.label(bold("Open a git repository").size(17.0).color(pal().text));
+                        ui.label(RichText::new("or drop a folder onto this window").color(pal().muted));
                         ui.add_space(12.0);
                         ui.horizontal(|ui| {
                             let w = 150.0 * 2.0 + 8.0;
@@ -81,7 +81,7 @@ impl App {
                 if vis.is_empty() && !working {
                     ui.add_space(20.0);
                     let msg = if filtered { "No matching commits" } else { "No commits yet" };
-                    ui.label(RichText::new(format!("  {msg}")).color(MUTED));
+                    ui.label(RichText::new(format!("  {msg}")).color(pal().muted));
                     return;
                 }
 
@@ -113,16 +113,16 @@ impl App {
         let selected = self.tab == Tab::Commit;
         let bg = rect.shrink2(vec2(0.0, 1.0));
         if selected {
-            p.rect_filled(bg, CornerRadius::same(6), ROW_SEL);
+            p.rect_filled(bg, CornerRadius::same(6), pal().row_sel);
         } else if resp.hovered() {
-            p.rect_filled(bg, CornerRadius::same(6), ROW_HOVER);
+            p.rect_filled(bg, CornerRadius::same(6), pal().row_hover);
         }
         let cy = rect.center().y;
         let node = pos2(rect.left() + 6.0 + LANE_W * 0.5, cy);
-        p.circle(node, 4.5, BG, Stroke::new(1.8_f32, ACCENT));
+        p.circle(node, 4.5, pal().bg, Stroke::new(1.8_f32, pal().accent));
         let n = self.changes_count();
         let text = format!("Working Changes ({n} modified)");
-        p.text(pos2(rect.left() + self.graph_width() + 6.0, cy), Align2::LEFT_CENTER, text, bold_font(13.5), TEXT);
+        p.text(pos2(rect.left() + self.graph_width() + 6.0, cy), Align2::LEFT_CENTER, text, bold_font(13.5), pal().text);
         if resp.clicked() {
             acts.push(Act::SelectWorking);
         }
@@ -136,9 +136,9 @@ impl App {
         let selected = self.selected == Some(i) && self.tab == Tab::Changes;
         let bg = rect.shrink2(vec2(0.0, 1.0));
         if selected {
-            painter.rect_filled(bg, CornerRadius::same(6), ROW_SEL);
+            painter.rect_filled(bg, CornerRadius::same(6), pal().row_sel);
         } else if resp.hovered() {
-            painter.rect_filled(bg, CornerRadius::same(6), ROW_HOVER);
+            painter.rect_filled(bg, CornerRadius::same(6), pal().row_hover);
         }
         // Fading accent highlight after jumping here from the sidebar.
         if let Some((fi, t0)) = self.flash {
@@ -165,11 +165,11 @@ impl App {
             let node = pos2(x(row.col), cy);
             if c.stash.is_some() {
                 let sq = Rect::from_center_size(node, vec2(9.0, 9.0));
-                gp.rect(sq, CornerRadius::same(2), BG, Stroke::new(1.6_f32, FAINT), StrokeKind::Inside);
+                gp.rect(sq, CornerRadius::same(2), pal().bg, Stroke::new(1.6_f32, pal().faint), StrokeKind::Inside);
             } else if c.parents.len() > 1 {
-                gp.circle(node, 3.5, BG, Stroke::new(1.8_f32, lane_color(row.col)));
+                gp.circle(node, 3.5, pal().bg, Stroke::new(1.8_f32, lane_color(row.col)));
             } else {
-                gp.circle(node, 4.5, lane_color(row.col), Stroke::new(1.5_f32, BG));
+                gp.circle(node, 4.5, lane_color(row.col), Stroke::new(1.5_f32, pal().bg));
             }
         }
 
@@ -179,7 +179,7 @@ impl App {
         let hash_x = date_x - 90.0;
         let author_x = hash_x - 180.0;
         let text_end = if wide { author_x - 12.0 } else { hash_x - 12.0 };
-        let meta_color = if selected { TEXT } else { MUTED };
+        let meta_color = if selected { pal().text } else { pal().muted };
         painter.text(pos2(date_x, cy), Align2::LEFT_CENTER, &c.date, FontId::proportional(12.5), meta_color);
         painter.text(pos2(hash_x, cy), Align2::LEFT_CENTER, &c.hash[..7.min(c.hash.len())], FontId::monospace(12.0), meta_color);
         if wide {
@@ -195,7 +195,7 @@ impl App {
         let mut tx = text_rect.left();
         let lane = lane_color(row.col);
         if let Some(name) = &c.stash {
-            tx = badge(&tp, tx, cy, name, Some(icon::ARCHIVE_BOX), false, SURFACE, BORDER_STRONG, MUTED) + 6.0;
+            tx = badge(&tp, tx, cy, name, Some(icon::ARCHIVE_BOX), false, pal().surface, pal().border_strong, pal().muted) + 6.0;
         }
         for r in &c.refs {
             let (label, ic, dot, tag) = if let Some(b) = r.strip_prefix("HEAD -> ") {
@@ -208,14 +208,14 @@ impl App {
                 (r.as_str(), None, r == "HEAD", false)
             };
             let (fill, stroke, fg) = if tag {
-                (hex(0xFBF7F2), hex(0xE4D3BF), hex(0x7A5230))
+                (pal().tag_bg, pal().tag_border, pal().tag_fg)
             } else {
-                (mix(lane, BG, 0.9), mix(lane, BG, 0.5), mix(lane, Color32::BLACK, 0.25))
+                (mix(lane, pal().bg, 0.9), mix(lane, pal().bg, 0.5), mix(lane, pal().text, 0.25))
             };
             tx = badge(&tp, tx, cy, label, ic, dot, fill, stroke, fg) + 6.0;
         }
         let font = if selected { bold_font(13.5) } else { FontId::proportional(13.5) };
-        let subject_color = if c.stash.is_some() { MUTED } else { TEXT };
+        let subject_color = if c.stash.is_some() { pal().muted } else { pal().text };
         let mut job = egui::text::LayoutJob::simple_singleline(c.subject.clone(), font, subject_color);
         job.wrap = egui::text::TextWrapping::truncate_at_width((text_rect.right() - tx - 12.0).max(0.0));
         let galley = ui.fonts(|f| f.layout_job(job));

@@ -103,7 +103,7 @@ impl App {
         let modal = egui::Modal::new(Id::new("release_modal")).frame(dialog_frame()).show(ctx, |ui| {
             ui.set_width(560.0);
             ui.horizontal(|ui| {
-                ui.label(bold("Create release").size(17.0).color(TEXT));
+                ui.label(bold("Create release").size(17.0).color(pal().text));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if icon_button(ui, icon::X, false).clicked() {
                         keep = false;
@@ -111,14 +111,14 @@ impl App {
                 });
             });
             match &d.dest {
-                Ok((c, project)) => ui.label(RichText::new(format!("{} · {project}", c.provider.label())).size(12.5).color(MUTED)),
-                Err(e) => ui.label(RichText::new(e).size(12.5).color(RED)),
+                Ok((c, project)) => ui.label(RichText::new(format!("{} · {project}", c.provider.label())).size(12.5).color(pal().muted)),
+                Err(e) => ui.label(RichText::new(e).size(12.5).color(pal().red)),
             };
             ui.add_space(10.0);
             field_label(ui, "From");
-            ui.label(RichText::new(&d.label).size(13.0).color(TEXT));
+            ui.label(RichText::new(&d.label).size(13.0).color(pal().text));
             if !d.pushed {
-                ui.label(RichText::new(format!("{} Not on any remote branch yet: push it first.", icon::WARNING)).size(12.0).color(AMBER));
+                ui.label(RichText::new(format!("{} Not on any remote branch yet: push it first.", icon::WARNING)).size(12.0).color(pal().amber));
             }
             ui.add_space(8.0);
             ui.horizontal(|ui| {
@@ -146,13 +146,13 @@ impl App {
             }
             if let Some(e) = &d.error {
                 ui.add_space(6.0);
-                ui.label(RichText::new(e).size(12.0).color(RED));
+                ui.label(RichText::new(e).size(12.0).color(pal().red));
             }
             ui.add_space(14.0);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let can = d.dest.is_ok() && !d.tag.trim().is_empty() && d.sending.is_none();
-                let btn = egui::Button::new(bold("Create release").color(if can { ON_ACCENT } else { FAINT }))
-                    .fill(if can { ACCENT } else { SURFACE })
+                let btn = egui::Button::new(bold("Create release").color(if can { pal().on_accent } else { pal().faint }))
+                    .fill(if can { pal().accent } else { pal().surface })
                     .corner_radius(6);
                 if ui.add_enabled(can, btn).clicked() {
                     if let Ok((creds, project)) = &d.dest {

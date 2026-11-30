@@ -6,7 +6,7 @@ impl App {
     pub(super) fn toolbar(&mut self, ctx: &egui::Context, acts: &mut Vec<Act>) {
         egui::TopBottomPanel::top("toolbar")
             .exact_height(TOOLBAR_H)
-            .frame(egui::Frame::new().fill(BG).inner_margin(Margin::symmetric(14, 0)).stroke(Stroke::new(1.0_f32, BORDER)))
+            .frame(egui::Frame::new().fill(pal().bg).inner_margin(Margin::symmetric(14, 0)).stroke(Stroke::new(1.0_f32, pal().border)))
             .show(ctx, |ui| {
                 let full = ui.max_rect();
                 drag_window(ui, full, "toolbar_drag");
@@ -26,8 +26,8 @@ impl App {
                 match &self.repo {
                     Some(repo) => {
                         let name = repo.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-                        p.text(pos2(left, cy - 8.0), Align2::LEFT_CENTER, name, bold_font(14.0), TEXT);
-                        p.text(pos2(left, cy + 9.0), Align2::LEFT_CENTER, &self.branch, FontId::proportional(12.0), MUTED);
+                        p.text(pos2(left, cy - 8.0), Align2::LEFT_CENTER, name, bold_font(14.0), pal().text);
+                        p.text(pos2(left, cy + 9.0), Align2::LEFT_CENTER, &self.branch, FontId::proportional(12.0), pal().muted);
                     }
                     None => {
                         let r = Rect::from_min_size(pos2(left, cy - 14.0), vec2(150.0, 28.0));
@@ -85,7 +85,7 @@ impl App {
                 }
                 egui::popup::popup_below_widget(ui, branch_popup, &branch, egui::PopupCloseBehavior::CloseOnClickOutside, |ui| {
                     ui.set_min_width(240.0);
-                    ui.label(RichText::new(format!("New branch from {}", self.branch)).color(MUTED).size(12.0));
+                    ui.label(RichText::new(format!("New branch from {}", self.branch)).color(pal().muted).size(12.0));
                     let r = ui.add(field(&mut self.new_branch).hint_text("feature/name").desired_width(f32::INFINITY));
                     r.request_focus();
                     let enter = r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
@@ -105,8 +105,8 @@ impl App {
                 let fw = 240.0f32.min((chat_r.left() - x - 24.0).max(0.0));
                 if fw > 80.0 {
                     let fr = Rect::from_min_size(pos2(chat_r.left() - fw - 10.0, cy - 15.0), vec2(fw, 30.0));
-                    ui.painter().rect(fr, CornerRadius::same(8), SURFACE, Stroke::new(1.0_f32, BORDER), StrokeKind::Inside);
-                    ui.painter().text(pos2(fr.left() + 12.0, cy), Align2::LEFT_CENTER, icon::MAGNIFYING_GLASS, FontId::proportional(14.0), FAINT);
+                    ui.painter().rect(fr, CornerRadius::same(8), pal().surface, Stroke::new(1.0_f32, pal().border), StrokeKind::Inside);
+                    ui.painter().text(pos2(fr.left() + 12.0, cy), Align2::LEFT_CENTER, icon::MAGNIFYING_GLASS, FontId::proportional(14.0), pal().faint);
                     let te = Rect::from_min_max(pos2(fr.left() + 32.0, fr.top() + 6.0), pos2(fr.right() - 8.0, fr.bottom() - 4.0));
                     ui.put(te, egui::TextEdit::singleline(&mut self.filter).hint_text(if fw < 170.0 { "Filter" } else { "Filter commits" }).frame(false));
                 }
@@ -127,14 +127,14 @@ impl App {
             .order(egui::Order::Foreground)
             .show(ctx, |ui| {
                 egui::Frame::new()
-                    .fill(if is_err { hex(0xFFF1F1) } else { hex(0x1D1D1F) })
-                    .stroke(Stroke::new(1.0_f32, if is_err { hex(0xF5C2C2) } else { hex(0x1D1D1F) }))
+                    .fill(if is_err { pal().err_bg } else { pal().toast_bg })
+                    .stroke(Stroke::new(1.0_f32, if is_err { pal().err_border } else { pal().toast_bg }))
                     .corner_radius(10)
                     .inner_margin(Margin::symmetric(14, 9))
                     .shadow(egui::Shadow { offset: [0, 4], blur: 16, spread: 0, color: Color32::from_black_alpha(30) })
                     .show(ui, |ui| {
                         ui.set_max_width(520.0);
-                        let color = if is_err { RED } else { hex(0xF5F5F7) };
+                        let color = if is_err { pal().red } else { pal().toast_fg };
                         let ic = if is_err { icon::WARNING } else { icon::CHECK };
                         ui.label(RichText::new(format!("{ic}  {msg}")).color(color).size(12.5));
                     })

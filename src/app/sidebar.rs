@@ -31,14 +31,14 @@ pub(super) fn branch_row(ui: &mut egui::Ui, b: &Branch, label: &str, depth: usiz
     let mut pills = vec![];
     if b.head {
         let text = if arrows.is_empty() { "HEAD".to_string() } else { format!("HEAD  {arrows}") };
-        pills.push(Pill { text, fill: SURFACE_HI, fg: TEXT });
+        pills.push(Pill { text, fill: pal().surface_hi, fg: pal().text });
     } else if !arrows.is_empty() {
-        pills.push(Pill { text: arrows, fill: SURFACE_HI, fg: MUTED });
+        pills.push(Pill { text: arrows, fill: pal().surface_hi, fg: pal().muted });
     }
     if b.merged {
-        pills.push(Pill { text: "merged".into(), fill: hex(0xDCF5E3), fg: hex(0x1F7A3A) });
+        pills.push(Pill { text: "merged".into(), fill: pal().merged_bg, fg: pal().merged_fg });
     }
-    let r = sidebar_row(ui, depth, None, icon::GIT_BRANCH, FAINT, label, b.head, selected, &pills)
+    let r = sidebar_row(ui, depth, None, icon::GIT_BRANCH, pal().faint, label, b.head, selected, &pills)
         .on_hover_text(format!("{}\nClick to show, double-click to check out", b.name));
     // `git switch origin/foo` would detach; `git switch foo` creates a tracking branch.
     let local_name = if b.remote { b.name.split_once('/').map(|x| x.1).unwrap_or(&b.name) } else { &b.name };
@@ -94,15 +94,15 @@ pub(super) fn sidebar_row(
     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::click());
     let p = ui.painter();
     if selected {
-        p.rect_filled(rect, CornerRadius::same(6), hex(0xDCDCE0));
+        p.rect_filled(rect, CornerRadius::same(6), pal().sidebar_sel);
     } else if resp.hovered() {
-        p.rect_filled(rect, CornerRadius::same(6), SIDEBAR_HOVER);
+        p.rect_filled(rect, CornerRadius::same(6), pal().sidebar_hover);
     }
     let cy = rect.center().y;
     let mut x = rect.left() + 6.0 + depth as f32 * 16.0;
     if let Some(open) = caret {
         let c = if open { icon::CARET_DOWN } else { icon::CARET_RIGHT };
-        p.text(pos2(x, cy), Align2::LEFT_CENTER, c, FontId::proportional(11.0), FAINT);
+        p.text(pos2(x, cy), Align2::LEFT_CENTER, c, FontId::proportional(11.0), pal().faint);
         x += 14.0;
     }
     p.text(pos2(x, cy), Align2::LEFT_CENTER, ic, FontId::proportional(14.0), icon_color);
@@ -116,10 +116,10 @@ pub(super) fn sidebar_row(
         right = r.left() - 4.0;
     }
     let font = if strong { bold_font(13.5) } else { FontId::proportional(13.5) };
-    let mut job = egui::text::LayoutJob::simple_singleline(label.to_string(), font, TEXT);
+    let mut job = egui::text::LayoutJob::simple_singleline(label.to_string(), font, pal().text);
     job.wrap = egui::text::TextWrapping::truncate_at_width((right - 4.0 - x).max(0.0));
     let g = ui.fonts(|f| f.layout_job(job));
-    p.galley(pos2(x, cy - g.size().y / 2.0), g, TEXT);
+    p.galley(pos2(x, cy - g.size().y / 2.0), g, pal().text);
     resp
 }
 
@@ -138,7 +138,7 @@ impl App {
             .resizable(true)
             .default_width(260.0)
             .min_width(200.0)
-            .frame(egui::Frame::new().fill(SIDEBAR).inner_margin(Margin { left: 10, right: 10, top: 0, bottom: 8 }))
+            .frame(egui::Frame::new().fill(pal().sidebar).inner_margin(Margin { left: 10, right: 10, top: 0, bottom: 8 }))
             .show(ctx, |ui| {
                 // Titlebar zone: traffic lights live here, the rest drags the window.
                 let (bar, _) = ui.allocate_exact_size(vec2(ui.available_width(), TOOLBAR_H), Sense::hover());
@@ -151,7 +151,7 @@ impl App {
                 self.profile_switcher(ui, pr, acts);
 
                 if self.repo.is_none() {
-                    ui.label(RichText::new("No repository").color(MUTED));
+                    ui.label(RichText::new("No repository").color(pal().muted));
                     return;
                 }
                 egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
@@ -177,10 +177,10 @@ impl App {
                         for w in &self.worktrees {
                             let here = current.as_deref() == Some(w.path.as_str());
                             let name = Path::new(&w.path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-                            let pill = Pill { text: w.branch.clone().unwrap_or_else(|| "detached".into()), fill: SURFACE_HI, fg: MUTED };
+                            let pill = Pill { text: w.branch.clone().unwrap_or_else(|| "detached".into()), fill: pal().surface_hi, fg: pal().muted };
                             let sel = w.branch.is_some() && self.selected_ref == w.branch;
                             let hint = if here { "open in this tab" } else { "Click to show its branch, double-click to open" };
-                            let r = sidebar_row(ui, 0, None, icon::TREE_STRUCTURE, if here { ACCENT } else { FAINT }, &name, here, sel, &[pill])
+                            let r = sidebar_row(ui, 0, None, icon::TREE_STRUCTURE, if here { pal().accent } else { pal().faint }, &name, here, sel, &[pill])
                                 .on_hover_text(format!("{}\n{hint}", w.path));
                             if r.double_clicked() && !here {
                                 acts.push(Act::OpenPath(w.path.clone().into()));
@@ -215,7 +215,7 @@ impl App {
                         section_title(ui, "TAGS");
                         for t in &self.tags {
                             let sel = self.selected_ref.as_deref() == Some(t.as_str());
-                            let r = sidebar_row(ui, 0, None, icon::TAG, ORANGE, t, false, sel, &[]);
+                            let r = sidebar_row(ui, 0, None, icon::TAG, pal().orange, t, false, sel, &[]);
                             if r.clicked() {
                                 acts.push(Act::SelectRef(t.clone()));
                             }
@@ -241,7 +241,7 @@ impl App {
                         for s in &self.stashes {
                             let name = s.stash.clone().unwrap_or_default();
                             let sel = self.selected_ref.as_deref() == Some(name.as_str());
-                            let r = sidebar_row(ui, 0, None, icon::ARCHIVE_BOX, FAINT, &s.subject, false, sel, &[])
+                            let r = sidebar_row(ui, 0, None, icon::ARCHIVE_BOX, pal().faint, &s.subject, false, sel, &[])
                                 .on_hover_text(format!("{name} · {}\nClick to preview, right-click to apply", s.date));
                             if r.clicked() {
                                 acts.push(Act::SelectHash(s.hash.clone(), name.clone()));
@@ -259,13 +259,13 @@ impl App {
         let resp = ui.interact(rect, Id::new("profile_switcher"), Sense::click());
         let painter = ui.painter_at(rect);
         if resp.hovered() {
-            painter.rect_filled(rect, CornerRadius::same(6), SIDEBAR_HOVER);
+            painter.rect_filled(rect, CornerRadius::same(6), pal().sidebar_hover);
         }
         let cy = rect.center().y;
         avatar(&painter, pos2(rect.left() + 12.0, cy), &p.name);
-        painter.text(pos2(rect.right() - 10.0, cy), Align2::CENTER_CENTER, icon::CARET_DOWN, FontId::proportional(11.0), FAINT);
+        painter.text(pos2(rect.right() - 10.0, cy), Align2::CENTER_CENTER, icon::CARET_DOWN, FontId::proportional(11.0), pal().faint);
         let name_rect = Rect::from_min_max(pos2(rect.left() + 24.0, rect.top()), pos2(rect.right() - 18.0, rect.bottom()));
-        ui.painter_at(name_rect).text(pos2(name_rect.left(), cy), Align2::LEFT_CENTER, &p.name, bold_font(13.0), TEXT);
+        ui.painter_at(name_rect).text(pos2(name_rect.left(), cy), Align2::LEFT_CENTER, &p.name, bold_font(13.0), pal().text);
 
         let popup = ui.make_persistent_id("profile_popup");
         if resp.clicked() {
@@ -273,11 +273,11 @@ impl App {
         }
         egui::popup::popup_below_widget(ui, popup, &resp, egui::PopupCloseBehavior::CloseOnClick, |ui| {
             ui.set_min_width(230.0);
-            ui.label(bold("PROFILES").size(11.0).color(FAINT));
+            ui.label(bold("PROFILES").size(11.0).color(pal().faint));
             for prof in &self.store.profiles {
                 let active = prof.id == p.id;
                 let mark = if active { icon::CHECK } else { " " };
-                let text = RichText::new(format!("{mark}   {}", prof.name)).color(TEXT);
+                let text = RichText::new(format!("{mark}   {}", prof.name)).color(pal().text);
                 if ui.add(egui::Button::new(text).frame(false)).clicked() && !active {
                     acts.push(Act::SwitchProfile(prof.id.clone()));
                 }
@@ -289,6 +289,15 @@ impl App {
             if ui.add(egui::Button::new(format!("{}   Manage profiles…", icon::GEAR_SIX)).frame(false)).clicked() {
                 acts.push(Act::ManageProfiles);
             }
+            ui.separator();
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("Appearance").size(12.5).color(pal().muted));
+                for (value, ic, tip) in [("", icon::DESKTOP, "Match the system"), ("light", icon::SUN, "Light"), ("dark", icon::MOON, "Dark")] {
+                    if ui.selectable_label(self.store.theme == value, ic).on_hover_text(tip).clicked() {
+                        acts.push(Act::SetTheme(value));
+                    }
+                }
+            });
         });
         resp.on_hover_text("Switch profile");
     }
@@ -300,7 +309,7 @@ impl App {
         }
         egui::TopBottomPanel::top("repo_tabs")
             .exact_height(38.0)
-            .frame(egui::Frame::new().fill(hex(0xF7F7F8)).inner_margin(Margin::symmetric(8, 0)).stroke(Stroke::new(1.0_f32, BORDER)))
+            .frame(egui::Frame::new().fill(pal().tabbar).inner_margin(Margin::symmetric(8, 0)).stroke(Stroke::new(1.0_f32, pal().border)))
             .show(ctx, |ui| {
                 ui.horizontal_centered(|ui| {
                     ui.spacing_mut().item_spacing.x = 4.0;
@@ -359,7 +368,7 @@ impl App {
             let open = !self.collapsed.contains(&k);
             // Top level of the remotes tree is the remote itself.
             let ic = if key == "remote" && depth == 0 { icon::CLOUD } else { icon::FOLDER_SIMPLE };
-            if sidebar_row(ui, depth, Some(open), ic, FAINT, seg, false, false, &[]).clicked() {
+            if sidebar_row(ui, depth, Some(open), ic, pal().faint, seg, false, false, &[]).clicked() {
                 acts.push(Act::ToggleFolder(k.clone()));
             }
             if open {

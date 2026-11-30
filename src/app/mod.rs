@@ -162,6 +162,8 @@ enum Act {
     CleanupBranches,
     /// Open the release dialog for a commit hash or tag.
     NewRelease(String),
+    /// "light", "dark" or "" (follow the system).
+    SetTheme(&'static str),
 }
 
 fn git_act(args: &[&str]) -> Act {
@@ -910,6 +912,7 @@ impl App {
             }
             Act::CleanupBranches => self.cleanup_branches(true),
             Act::NewRelease(target) => self.open_release_dialog(target),
+            Act::SetTheme(t) => self.store.theme = t.into(),
             Act::OpenImage => {
                 if self.image_preview.is_some() {
                     self.image_viewer = Some(image_view::Viewer::new());
@@ -948,6 +951,14 @@ impl eframe::App for App {
 
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.now = ctx.input(|i| i.time);
+        let dark = match self.store.theme.as_str() {
+            "dark" => true,
+            "light" => false,
+            _ => ctx.system_theme() == Some(egui::Theme::Dark),
+        };
+        if dark != is_dark() {
+            set_dark(ctx, dark);
+        }
         self.poll();
         let mut acts = Vec::new();
         if let Some(p) = ctx.input(|i| i.raw.dropped_files.first().and_then(|f| f.path.clone())) {

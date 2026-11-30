@@ -5,25 +5,25 @@ use super::*;
 pub(super) fn chat_item(ui: &mut egui::Ui, item: &Item) {
     match item {
         Item::User(t) => {
-            egui::Frame::new().fill(SURFACE).corner_radius(10).inner_margin(Margin::symmetric(12, 9)).show(ui, |ui| {
+            egui::Frame::new().fill(pal().surface).corner_radius(10).inner_margin(Margin::symmetric(12, 9)).show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ui.label(RichText::new(t).color(TEXT));
+                ui.label(RichText::new(t).color(pal().text));
             });
         }
         Item::Assistant(t) => markdownish(ui, t),
         Item::Tool { id, name, summary, result } => {
             let (ic, color) = match result {
-                Some((_, true)) => (icon::WARNING, RED),
-                Some(_) => (icon::CHECK, MUTED),
-                None => (icon::CIRCLE, AMBER),
+                Some((_, true)) => (icon::WARNING, pal().red),
+                Some(_) => (icon::CHECK, pal().muted),
+                None => (icon::CIRCLE, pal().amber),
             };
             let header = RichText::new(format!("{ic}  {name}  {summary}")).size(12.0).color(color);
             match result {
                 Some((out, _)) if !out.trim().is_empty() => {
                     egui::CollapsingHeader::new(header).id_salt(id).show(ui, |ui| {
-                        egui::Frame::new().fill(CODE_BG).corner_radius(6).inner_margin(8).show(ui, |ui| {
+                        egui::Frame::new().fill(pal().code_bg).corner_radius(6).inner_margin(8).show(ui, |ui| {
                             ui.set_width(ui.available_width());
-                            ui.label(RichText::new(out).monospace().size(11.5).color(MUTED));
+                            ui.label(RichText::new(out).monospace().size(11.5).color(pal().muted));
                         });
                     });
                 }
@@ -38,12 +38,12 @@ pub(super) fn chat_item(ui: &mut egui::Ui, item: &Item) {
             }
         }
         Item::Info(t) => {
-            ui.label(RichText::new(t).italics().color(FAINT));
+            ui.label(RichText::new(t).italics().color(pal().faint));
         }
         Item::Error(t) => {
-            egui::Frame::new().fill(hex(0xFFF1F1)).corner_radius(8).inner_margin(Margin::symmetric(10, 8)).show(ui, |ui| {
+            egui::Frame::new().fill(pal().err_bg).corner_radius(8).inner_margin(Margin::symmetric(10, 8)).show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ui.label(RichText::new(t).color(RED));
+                ui.label(RichText::new(t).color(pal().red));
             });
         }
     }
@@ -59,12 +59,12 @@ pub(super) fn markdownish(ui: &mut egui::Ui, text: &str) {
             return;
         }
         if code {
-            egui::Frame::new().fill(CODE_BG).stroke(Stroke::new(1.0_f32, BORDER)).corner_radius(8).inner_margin(10).show(ui, |ui| {
+            egui::Frame::new().fill(pal().code_bg).stroke(Stroke::new(1.0_f32, pal().border)).corner_radius(8).inner_margin(10).show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ui.label(RichText::new(t).monospace().size(12.0).color(TEXT));
+                ui.label(RichText::new(t).monospace().size(12.0).color(pal().text));
             });
         } else {
-            ui.label(RichText::new(t).color(TEXT));
+            ui.label(RichText::new(t).color(pal().text));
         }
     };
     for line in text.split('\n') {
@@ -86,18 +86,18 @@ impl App {
             .resizable(true)
             .default_width(420.0)
             .min_width(320.0)
-            .frame(egui::Frame::new().fill(BG).stroke(Stroke::new(1.0_f32, BORDER)))
+            .frame(egui::Frame::new().fill(pal().bg).stroke(Stroke::new(1.0_f32, pal().border)))
             .show(ctx, |ui| {
                 egui::TopBottomPanel::top("chat_head")
                     .exact_height(TOOLBAR_H)
-                    .frame(egui::Frame::new().inner_margin(Margin::symmetric(14, 0)).stroke(Stroke::new(1.0_f32, BORDER)))
+                    .frame(egui::Frame::new().inner_margin(Margin::symmetric(14, 0)).stroke(Stroke::new(1.0_f32, pal().border)))
                     .show_inside(ui, |ui| {
                         drag_window(ui, ui.max_rect(), "chat_drag");
                         ui.horizontal_centered(|ui| {
-                            ui.label(RichText::new(icon::SPARKLE).size(16.0).color(ACCENT));
-                            ui.label(bold("Claude Code").size(14.0).color(TEXT));
+                            ui.label(RichText::new(icon::SPARKLE).size(16.0).color(pal().accent));
+                            ui.label(bold("Claude Code").size(14.0).color(pal().text));
                             if let Some(s) = &self.session {
-                                ui.label(RichText::new(&s[..8.min(s.len())]).monospace().size(11.0).color(FAINT)).on_hover_text(s);
+                                ui.label(RichText::new(&s[..8.min(s.len())]).monospace().size(11.0).color(pal().faint)).on_hover_text(s);
                             }
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                 if icon_button(ui, icon::X, false).on_hover_text("Close").clicked() {
@@ -107,7 +107,7 @@ impl App {
                                     acts.push(Act::NewChat);
                                 }
                                 if self.cost > 0.0 {
-                                    ui.label(RichText::new(format!("${:.3}", self.cost)).size(11.5).color(FAINT));
+                                    ui.label(RichText::new(format!("${:.3}", self.cost)).size(11.5).color(pal().faint));
                                 }
                             });
                         });
@@ -115,8 +115,8 @@ impl App {
 
                 egui::TopBottomPanel::bottom("chat_input").frame(egui::Frame::new().inner_margin(12)).show_inside(ui, |ui| {
                     egui::Frame::new()
-                        .fill(BG)
-                        .stroke(Stroke::new(1.0_f32, BORDER_STRONG))
+                        .fill(pal().bg)
+                        .stroke(Stroke::new(1.0_f32, pal().border_strong))
                         .corner_radius(10)
                         .inner_margin(Margin::symmetric(10, 8))
                         .show(ui, |ui| {
@@ -146,13 +146,13 @@ impl App {
                                 }
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                     if self.running.is_some() {
-                                        if round_button(ui, icon::STOP, TEXT, true).on_hover_text("Stop").clicked() {
+                                        if round_button(ui, icon::STOP, pal().text, true).on_hover_text("Stop").clicked() {
                                             acts.push(Act::Stop);
                                         }
                                         ui.spinner();
                                     } else {
                                         let can = !self.input.trim().is_empty();
-                                        if round_button(ui, icon::ARROW_UP, ACCENT, can).on_hover_text("Send (Enter)").clicked() && can {
+                                        if round_button(ui, icon::ARROW_UP, pal().accent, can).on_hover_text("Send (Enter)").clicked() && can {
                                             acts.push(Act::Send);
                                         }
                                     }
@@ -166,10 +166,10 @@ impl App {
                         if self.chat.is_empty() {
                             ui.add_space(24.0);
                             ui.vertical_centered(|ui| {
-                                ui.label(RichText::new(icon::SPARKLE).size(28.0).color(BORDER_STRONG));
+                                ui.label(RichText::new(icon::SPARKLE).size(28.0).color(pal().border_strong));
                                 ui.add_space(6.0);
-                                ui.label(RichText::new("Claude Code works in the open repository.").color(MUTED));
-                                ui.label(RichText::new("The permission mode decides what it may do without asking.").size(12.0).color(FAINT));
+                                ui.label(RichText::new("Claude Code works in the open repository.").color(pal().muted));
+                                ui.label(RichText::new("The permission mode decides what it may do without asking.").size(12.0).color(pal().faint));
                             });
                         }
                         for item in &self.chat {

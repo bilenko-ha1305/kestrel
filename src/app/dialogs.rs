@@ -12,15 +12,15 @@ pub(super) fn provider_icon(p: Provider) -> &'static str {
 
 pub(super) fn dialog_frame() -> egui::Frame {
     egui::Frame::new()
-        .fill(BG)
-        .stroke(Stroke::new(1.0_f32, BORDER))
+        .fill(pal().bg)
+        .stroke(Stroke::new(1.0_f32, pal().border))
         .corner_radius(12)
         .inner_margin(20)
         .shadow(egui::Shadow { offset: [0, 10], blur: 40, spread: 0, color: Color32::from_black_alpha(40) })
 }
 
 pub(super) fn field_label(ui: &mut egui::Ui, text: &str) {
-    ui.label(RichText::new(text).size(12.0).color(MUTED));
+    ui.label(RichText::new(text).size(12.0).color(pal().muted));
 }
 
 /// Folder name `git clone` would create for a URL.
@@ -34,15 +34,15 @@ pub(super) fn profile_row(ui: &mut egui::Ui, p: &Profile, selected: bool, active
     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0), Sense::click());
     let painter = ui.painter_at(rect);
     if selected {
-        painter.rect_filled(rect, CornerRadius::same(6), SURFACE_HI);
+        painter.rect_filled(rect, CornerRadius::same(6), pal().surface_hi);
     } else if resp.hovered() {
-        painter.rect_filled(rect, CornerRadius::same(6), SURFACE);
+        painter.rect_filled(rect, CornerRadius::same(6), pal().surface);
     }
     let cy = rect.center().y;
     avatar(&painter, pos2(rect.left() + 16.0, cy), &p.name);
-    painter.text(pos2(rect.left() + 30.0, cy), Align2::LEFT_CENTER, &p.name, if selected { bold_font(13.0) } else { FontId::proportional(13.0) }, TEXT);
+    painter.text(pos2(rect.left() + 30.0, cy), Align2::LEFT_CENTER, &p.name, if selected { bold_font(13.0) } else { FontId::proportional(13.0) }, pal().text);
     if active {
-        painter.circle_filled(pos2(rect.right() - 12.0, cy), 3.5, GREEN);
+        painter.circle_filled(pos2(rect.right() - 12.0, cy), 3.5, pal().green);
     }
     resp.on_hover_text(if active { "Active profile" } else { "Click to edit" })
 }
@@ -51,15 +51,15 @@ pub(super) fn remote_repo_row(ui: &mut egui::Ui, r: &api::RemoteRepo, selected: 
     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::click());
     let p = ui.painter_at(rect);
     if selected {
-        p.rect_filled(rect, CornerRadius::same(6), FILE_SEL);
+        p.rect_filled(rect, CornerRadius::same(6), pal().file_sel);
     } else if resp.hovered() {
-        p.rect_filled(rect, CornerRadius::same(6), ROW_HOVER);
+        p.rect_filled(rect, CornerRadius::same(6), pal().row_hover);
     }
     let cy = rect.center().y;
-    p.text(pos2(rect.left() + 10.0, cy), Align2::LEFT_CENTER, provider_icon(r.provider), FontId::proportional(14.0), MUTED);
-    p.text(pos2(rect.left() + 32.0, cy), Align2::LEFT_CENTER, &r.name, FontId::proportional(13.0), TEXT);
+    p.text(pos2(rect.left() + 10.0, cy), Align2::LEFT_CENTER, provider_icon(r.provider), FontId::proportional(14.0), pal().muted);
+    p.text(pos2(rect.left() + 32.0, cy), Align2::LEFT_CENTER, &r.name, FontId::proportional(13.0), pal().text);
     if r.private {
-        p.text(pos2(rect.right() - 10.0, cy), Align2::RIGHT_CENTER, icon::LOCK_SIMPLE, FontId::proportional(12.0), FAINT);
+        p.text(pos2(rect.right() - 10.0, cy), Align2::RIGHT_CENTER, icon::LOCK_SIMPLE, FontId::proportional(12.0), pal().faint);
     }
     resp.on_hover_text(&r.url)
 }
@@ -106,14 +106,14 @@ impl App {
         let modal = egui::Modal::new(Id::new("profiles_modal")).frame(dialog_frame()).show(ctx, |ui| {
             ui.set_width(680.0);
             ui.horizontal(|ui| {
-                ui.label(bold("Profiles").size(17.0).color(TEXT));
+                ui.label(bold("Profiles").size(17.0).color(pal().text));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if icon_button(ui, icon::X, false).clicked() {
                         keep = false;
                     }
                 });
             });
-            ui.label(RichText::new("Each profile has its own open repositories, commit identity and accounts.").size(12.5).color(MUTED));
+            ui.label(RichText::new("Each profile has its own open repositories, commit identity and accounts.").size(12.5).color(pal().muted));
             ui.add_space(12.0);
             ui.horizontal_top(|ui| {
                 ui.vertical(|ui| {
@@ -127,12 +127,12 @@ impl App {
                         }
                     }
                     ui.add_space(8.0);
-                    if ui.add(egui::Button::new(RichText::new(format!("{}  New profile", icon::PLUS)).color(ACCENT)).frame(false)).clicked() {
+                    if ui.add(egui::Button::new(RichText::new(format!("{}  New profile", icon::PLUS)).color(pal().accent)).frame(false)).clicked() {
                         self.store.profiles.push(Profile::new("New profile"));
                         d.sel = self.store.profiles.len() - 1;
                         d.drafts.clear();
                     }
-                    if ui.add(egui::Button::new(RichText::new(format!("{}  Import profile…", icon::DOWNLOAD_SIMPLE)).color(ACCENT)).frame(false)).clicked() {
+                    if ui.add(egui::Button::new(RichText::new(format!("{}  Import profile…", icon::DOWNLOAD_SIMPLE)).color(pal().accent)).frame(false)).clicked() {
                         if let Some(path) = rfd::FileDialog::new().set_title("Import profile").add_filter("Kestrel profile", &["json"]).pick_file() {
                             match std::fs::read_to_string(&path).map_err(|e| e.to_string()).and_then(|j| Profile::import(&j)) {
                                 Ok(p) => {
@@ -147,7 +147,11 @@ impl App {
                     }
                 });
                 ui.add(egui::Separator::default().vertical().spacing(20.0));
-                ui.vertical(|ui| self.profile_form(ui, d, acts, &mut keep));
+                // Scrolls when the window is shorter than the form.
+                let max_h = (ui.ctx().screen_rect().height() - 190.0).max(240.0);
+                egui::ScrollArea::vertical().id_salt("profile_form").max_height(max_h).min_scrolled_height(max_h).auto_shrink([false, true]).show(ui, |ui| {
+                    ui.vertical(|ui| self.profile_form(ui, d, acts, &mut keep));
+                });
             });
         });
         if modal.should_close() {
@@ -178,14 +182,14 @@ impl App {
                 ui.add(field(&mut p.git_name).hint_text("Name").desired_width(170.0));
                 ui.add(field(&mut p.git_email).hint_text("email@example.com").desired_width(f32::INFINITY));
             });
-            ui.label(RichText::new("Leave empty to use your git config.").size(11.5).color(FAINT));
+            ui.label(RichText::new("Leave empty to use your git config.").size(11.5).color(pal().faint));
         }
         ui.add_space(12.0);
         self.claude_card(ui, i, d);
         ui.add_space(12.0);
         list_title(ui, "BRANCH CLEANUP");
         let is_active_profile = is_active && self.repo.is_some();
-        egui::Frame::new().stroke(Stroke::new(1.0_f32, BORDER)).corner_radius(8).inner_margin(10).show(ui, |ui| {
+        egui::Frame::new().stroke(Stroke::new(1.0_f32, pal().border)).corner_radius(8).inner_margin(10).show(ui, |ui| {
             ui.set_width(ui.available_width());
             let c = &mut self.store.profiles[i].cleanup;
             ui.horizontal(|ui| {
@@ -202,7 +206,7 @@ impl App {
             ui.label(
                 RichText::new("Runs when a repository opens. Only merged branches are deleted; main, master, develop, dev, trunk, the current branch and branches in worktrees are always kept.")
                     .size(11.5)
-                    .color(FAINT),
+                    .color(pal().faint),
             );
         });
         ui.add_space(12.0);
@@ -215,7 +219,7 @@ impl App {
         ui.horizontal(|ui| {
             let can_delete = self.store.profiles.len() > 1;
             let label = if d.confirm_delete { "Click again to delete" } else { "Delete profile" };
-            let del = egui::Button::new(RichText::new(format!("{}  {label}", icon::TRASH)).size(12.5).color(if can_delete { RED } else { FAINT })).frame(false);
+            let del = egui::Button::new(RichText::new(format!("{}  {label}", icon::TRASH)).size(12.5).color(if can_delete { pal().red } else { pal().faint })).frame(false);
             if ui.add_enabled(can_delete, del).clicked() {
                 if d.confirm_delete {
                     let p = self.store.profiles.remove(i);
@@ -233,7 +237,7 @@ impl App {
                 d.confirm_delete = true;
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let done = egui::Button::new(bold("Done").color(ON_ACCENT)).fill(ACCENT).corner_radius(6);
+                let done = egui::Button::new(bold("Done").color(pal().on_accent)).fill(pal().accent).corner_radius(6);
                 if ui.add(done).clicked() {
                     *keep = false;
                 }
@@ -277,24 +281,24 @@ impl App {
             });
             d.auth_rx = Some((key.clone(), rx));
         }
-        egui::Frame::new().stroke(Stroke::new(1.0_f32, BORDER)).corner_radius(8).inner_margin(10).show(ui, |ui| {
+        egui::Frame::new().stroke(Stroke::new(1.0_f32, pal().border)).corner_radius(8).inner_margin(10).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
-                ui.label(RichText::new(icon::SPARKLE).size(17.0).color(TEXT));
-                ui.label(bold("Claude Code").size(13.5).color(TEXT));
+                ui.label(RichText::new(icon::SPARKLE).size(17.0).color(pal().text));
+                ui.label(bold("Claude Code").size(13.5).color(pal().text));
                 match d.auth.as_ref().filter(|_| fresh) {
                     None => {
                         ui.spinner();
                     }
                     Some((_, Ok(Some(who)))) => {
-                        ui.label(RichText::new(icon::CHECK_CIRCLE).color(GREEN));
-                        ui.label(RichText::new(who).size(12.5).color(MUTED));
+                        ui.label(RichText::new(icon::CHECK_CIRCLE).color(pal().green));
+                        ui.label(RichText::new(who).size(12.5).color(pal().muted));
                     }
                     Some((_, Ok(None))) => {
-                        ui.label(RichText::new("Not signed in").size(12.5).color(RED));
+                        ui.label(RichText::new("Not signed in").size(12.5).color(pal().red));
                     }
                     Some((_, Err(e))) => {
-                        ui.label(RichText::new(e).size(12.0).color(RED));
+                        ui.label(RichText::new(e).size(12.0).color(pal().red));
                     }
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -303,7 +307,7 @@ impl App {
                     }
                     let signed_in = matches!(d.auth.as_ref().filter(|_| fresh), Some((_, Ok(Some(_)))));
                     let label = if signed_in { "Switch account…" } else { "Sign in…" };
-                    if ui.add(egui::Button::new(RichText::new(label).size(12.0).color(ACCENT)).frame(false)).on_hover_text("Opens a terminal to sign in; press Recheck when done").clicked() {
+                    if ui.add(egui::Button::new(RichText::new(label).size(12.0).color(pal().accent)).frame(false)).on_hover_text("Opens a terminal to sign in; press Recheck when done").clicked() {
                         let dir = self.store.profiles[i].claude.config_path();
                         if let Some(dir) = &dir {
                             let _ = std::fs::create_dir_all(dir);
@@ -333,7 +337,7 @@ impl App {
                 combo(ui, "profile_mode", &mut mode, &MODES);
                 (c.model, c.mode) = (model.into(), mode.into());
             });
-            ui.label(RichText::new("Own folder = own account, settings, MCP servers and chat history. Use e.g. ~/.claude-work.").size(11.5).color(FAINT));
+            ui.label(RichText::new("Own folder = own account, settings, MCP servers and chat history. Use e.g. ~/.claude-work.").size(11.5).color(pal().faint));
         });
     }
 
@@ -341,16 +345,16 @@ impl App {
         let pid = self.store.profiles[i].id.clone();
         let acct = self.store.profiles[i].accounts.get(&prov).cloned();
         let busy = matches!(&d.verifying, Some((p, _)) if *p == prov);
-        egui::Frame::new().stroke(Stroke::new(1.0_f32, BORDER)).corner_radius(8).inner_margin(10).show(ui, |ui| {
+        egui::Frame::new().stroke(Stroke::new(1.0_f32, pal().border)).corner_radius(8).inner_margin(10).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
-                ui.label(RichText::new(provider_icon(prov)).size(17.0).color(TEXT));
-                ui.label(bold(prov.label()).size(13.5).color(TEXT));
+                ui.label(RichText::new(provider_icon(prov)).size(17.0).color(pal().text));
+                ui.label(bold(prov.label()).size(13.5).color(pal().text));
                 if let Some(a) = &acct {
-                    ui.label(RichText::new(icon::CHECK_CIRCLE).color(GREEN));
-                    ui.label(RichText::new(format!("{} · {}", a.login, a.host)).size(12.5).color(MUTED));
+                    ui.label(RichText::new(icon::CHECK_CIRCLE).color(pal().green));
+                    ui.label(RichText::new(format!("{} · {}", a.login, a.host)).size(12.5).color(pal().muted));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if ui.add(egui::Button::new(RichText::new("Disconnect").size(12.0).color(RED)).frame(false)).clicked() {
+                        if ui.add(egui::Button::new(RichText::new("Disconnect").size(12.0).color(pal().red)).frame(false)).clicked() {
                             profiles::delete_token(&pid, prov);
                             self.store.profiles[i].accounts.remove(&prov);
                             if pid == self.store.active {
@@ -394,9 +398,9 @@ impl App {
                     d.verifying = Some((prov, rx));
                 }
             });
-            ui.label(RichText::new(prov.token_help()).size(11.5).color(FAINT));
+            ui.label(RichText::new(prov.token_help()).size(11.5).color(pal().faint));
             if let Some(e) = &draft.error {
-                ui.label(RichText::new(e).size(12.0).color(RED));
+                ui.label(RichText::new(e).size(12.0).color(pal().red));
             }
         });
     }
@@ -425,7 +429,7 @@ impl App {
         let modal = egui::Modal::new(Id::new("clone_modal")).frame(dialog_frame()).show(ctx, |ui| {
             ui.set_width(560.0);
             ui.horizontal(|ui| {
-                ui.label(bold("Clone repository").size(17.0).color(TEXT));
+                ui.label(bold("Clone repository").size(17.0).color(pal().text));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if icon_button(ui, icon::X, false).clicked() {
                         keep = false;
@@ -438,7 +442,7 @@ impl App {
             ui.add_space(8.0);
             field_label(ui, "Clone into");
             ui.horizontal(|ui| {
-                ui.label(RichText::new(d.parent.display().to_string()).monospace().size(12.0).color(MUTED));
+                ui.label(RichText::new(d.parent.display().to_string()).monospace().size(12.0).color(pal().muted));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if ui.button("Choose…").clicked() {
                         if let Some(p) = rfd::FileDialog::new().set_directory(&d.parent).pick_folder() {
@@ -448,7 +452,7 @@ impl App {
                 });
             });
             if let Some(name) = dest_name(&d.url) {
-                ui.label(RichText::new(format!("Creates {}", d.parent.join(name).display())).size(11.5).color(FAINT));
+                ui.label(RichText::new(format!("Creates {}", d.parent.join(name).display())).size(11.5).color(pal().faint));
             }
 
             ui.add_space(12.0);
@@ -471,18 +475,18 @@ impl App {
                     }
                 });
                 for e in &d.errors {
-                    ui.label(RichText::new(e).size(12.0).color(RED));
+                    ui.label(RichText::new(e).size(12.0).color(pal().red));
                 }
             } else {
                 ui.label(
                     RichText::new("Connect GitHub, GitLab or Bitbucket in Manage profiles to pick from your repositories.")
                         .size(12.0)
-                        .color(FAINT),
+                        .color(pal().faint),
                 );
             }
             if let Some(e) = &d.error {
                 ui.add_space(6.0);
-                ui.label(RichText::new(e).size(12.0).color(RED));
+                ui.label(RichText::new(e).size(12.0).color(pal().red));
             }
 
             ui.add_space(14.0);
@@ -490,8 +494,8 @@ impl App {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     let name = dest_name(&d.url);
                     let can = name.is_some() && d.cloning.is_none();
-                    let btn = egui::Button::new(bold("Clone").color(if can { ON_ACCENT } else { FAINT }))
-                        .fill(if can { ACCENT } else { SURFACE })
+                    let btn = egui::Button::new(bold("Clone").color(if can { pal().on_accent } else { pal().faint }))
+                        .fill(if can { pal().accent } else { pal().surface })
                         .corner_radius(6);
                     if ui.add_enabled(can, btn).clicked() {
                         let name = name.unwrap_or_default();
@@ -515,7 +519,7 @@ impl App {
                     }
                     if d.cloning.is_some() {
                         ui.spinner();
-                        ui.label(RichText::new("Cloning…").color(MUTED));
+                        ui.label(RichText::new("Cloning…").color(pal().muted));
                     }
                 });
             });

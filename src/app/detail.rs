@@ -50,11 +50,11 @@ impl App {
             .resizable(true)
             .default_height(400.0)
             .min_height(160.0)
-            .frame(egui::Frame::new().fill(BG).stroke(Stroke::new(1.0_f32, BORDER)))
+            .frame(egui::Frame::new().fill(pal().bg).stroke(Stroke::new(1.0_f32, pal().border)))
             .show(ctx, |ui| {
                 egui::TopBottomPanel::top("tabs")
                     .exact_height(40.0)
-                    .frame(egui::Frame::new().inner_margin(Margin::symmetric(12, 0)).stroke(Stroke::new(1.0_f32, BORDER)))
+                    .frame(egui::Frame::new().inner_margin(Margin::symmetric(12, 0)).stroke(Stroke::new(1.0_f32, pal().border)))
                     .show_inside(ui, |ui| {
                         ui.horizontal_centered(|ui| {
                             ui.spacing_mut().item_spacing.x = 4.0;
@@ -75,20 +75,20 @@ impl App {
     pub(super) fn commit_view(&self, ui: &mut egui::Ui, acts: &mut Vec<Act>) {
         let Some(i) = self.selected else {
             ui.add_space(16.0);
-            ui.label(RichText::new("   Select a commit").color(MUTED));
+            ui.label(RichText::new("   Select a commit").color(pal().muted));
             return;
         };
         let c = &self.commits[i];
         egui::TopBottomPanel::top("commit_head")
-            .frame(egui::Frame::new().inner_margin(Margin { left: 16, right: 16, top: 12, bottom: 10 }).stroke(Stroke::new(1.0_f32, BORDER)))
+            .frame(egui::Frame::new().inner_margin(Margin { left: 16, right: 16, top: 12, bottom: 10 }).stroke(Stroke::new(1.0_f32, pal().border)))
             .show_inside(ui, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(bold(self.commit_body.lines().next().unwrap_or(&c.subject)).size(15.0).color(TEXT));
+                    ui.label(bold(self.commit_body.lines().next().unwrap_or(&c.subject)).size(15.0).color(pal().text));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         let short = &c.hash[..7.min(c.hash.len())];
-                        let b = egui::Button::new(RichText::new(format!("{}  {short}", icon::COPY)).monospace().size(12.0).color(TEXT))
-                            .fill(SURFACE)
-                            .stroke(Stroke::new(1.0_f32, BORDER))
+                        let b = egui::Button::new(RichText::new(format!("{}  {short}", icon::COPY)).monospace().size(12.0).color(pal().text))
+                            .fill(pal().surface)
+                            .stroke(Stroke::new(1.0_f32, pal().border))
                             .corner_radius(6);
                         if ui.add(b).on_hover_text("Copy full hash").clicked() {
                             acts.push(Act::Copy(c.hash.clone()));
@@ -111,19 +111,19 @@ impl App {
                 });
                 let body = self.commit_body.lines().skip(1).collect::<Vec<_>>().join("\n");
                 if !body.trim().is_empty() {
-                    ui.label(RichText::new(body.trim()).color(MUTED).size(12.5));
+                    ui.label(RichText::new(body.trim()).color(pal().muted).size(12.5));
                 }
                 ui.add_space(2.0);
                 ui.horizontal(|ui| {
                     let (r, _) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
                     avatar(ui.painter(), r.center(), &c.author);
-                    ui.label(RichText::new(&c.author).size(12.5).color(MUTED));
+                    ui.label(RichText::new(&c.author).size(12.5).color(pal().muted));
                     ui.add_space(8.0);
-                    ui.label(RichText::new(&c.date).size(12.5).color(MUTED));
+                    ui.label(RichText::new(&c.date).size(12.5).color(pal().muted));
                     ui.add_space(8.0);
                     let parents: Vec<&str> = c.parents.iter().map(|p| &p[..7.min(p.len())]).collect();
                     if !parents.is_empty() {
-                        ui.label(RichText::new(format!("Parents: {}", parents.join(", "))).monospace().size(12.0).color(MUTED));
+                        ui.label(RichText::new(format!("Parents: {}", parents.join(", "))).monospace().size(12.0).color(pal().muted));
                     }
                 });
             });
@@ -131,7 +131,7 @@ impl App {
         egui::SidePanel::left("commit_files")
             .resizable(true)
             .default_width(320.0)
-            .frame(egui::Frame::new().inner_margin(Margin::symmetric(10, 10)).stroke(Stroke::new(1.0_f32, BORDER)))
+            .frame(egui::Frame::new().inner_margin(Margin::symmetric(10, 10)).stroke(Stroke::new(1.0_f32, pal().border)))
             .show_inside(ui, |ui| {
                 list_title(ui, &format!("CHANGED FILES ({})", self.commit_files.len()));
                 egui::ScrollArea::vertical().id_salt("commit_files_scroll").auto_shrink(false).show(ui, |ui| {
@@ -152,10 +152,10 @@ impl App {
         egui::SidePanel::left("working_files")
             .resizable(true)
             .default_width(320.0)
-            .frame(egui::Frame::new().inner_margin(Margin::symmetric(10, 10)).stroke(Stroke::new(1.0_f32, BORDER)))
+            .frame(egui::Frame::new().inner_margin(Margin::symmetric(10, 10)).stroke(Stroke::new(1.0_f32, pal().border)))
             .show_inside(ui, |ui| {
                 egui::TopBottomPanel::bottom("commit_box").frame(egui::Frame::new().inner_margin(Margin { left: 0, right: 0, top: 10, bottom: 0 })).show_inside(ui, |ui| {
-                    egui::Frame::new().stroke(Stroke::new(1.0_f32, BORDER_STRONG)).corner_radius(8).inner_margin(8).show(ui, |ui| {
+                    egui::Frame::new().stroke(Stroke::new(1.0_f32, pal().border_strong)).corner_radius(8).inner_margin(8).show(ui, |ui| {
                         ui.add(
                             egui::TextEdit::multiline(&mut self.commit_msg)
                                 .frame(false)
@@ -169,8 +169,8 @@ impl App {
                         let can = !self.staged.is_empty() && !self.commit_msg.trim().is_empty();
                         let n = self.staged.len();
                         let label = format!("Commit {n} file{}", if n == 1 { "" } else { "s" });
-                        let btn = egui::Button::new(bold(label).color(if can { ON_ACCENT } else { FAINT }))
-                            .fill(if can { ACCENT } else { SURFACE })
+                        let btn = egui::Button::new(bold(label).color(if can { pal().on_accent } else { pal().faint }))
+                            .fill(if can { pal().accent } else { pal().surface })
                             .corner_radius(6);
                         if ui.add_enabled(can, btn).clicked() {
                             acts.push(Act::Commit);
@@ -217,7 +217,7 @@ impl App {
                     }
                     if self.changes_count() > 0 {
                         ui.add_space(14.0);
-                        let b = egui::Button::new(RichText::new(format!("{}  Ask Claude to review", icon::SPARKLE)).size(12.5).color(ACCENT)).frame(false);
+                        let b = egui::Button::new(RichText::new(format!("{}  Ask Claude to review", icon::SPARKLE)).size(12.5).color(pal().accent)).frame(false);
                         if ui.add_enabled(self.running.is_none(), b).clicked() {
                             acts.push(Act::Ask(
                                 "Review my uncommitted changes (git diff and git diff --cached). Point out bugs and risky \
@@ -227,7 +227,7 @@ impl App {
                         }
                     } else {
                         ui.add_space(12.0);
-                        ui.label(RichText::new("Working tree clean").color(FAINT));
+                        ui.label(RichText::new("Working tree clean").color(pal().faint));
                     }
                 });
             });
@@ -240,8 +240,8 @@ impl App {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
                 let ic = if self.image_preview.is_some() { icon::IMAGE } else { icon::FILE_TEXT };
-                ui.label(RichText::new(ic).size(14.0).color(FAINT));
-                ui.label(RichText::new(src.path()).monospace().size(12.5).color(TEXT));
+                ui.label(RichText::new(ic).size(14.0).color(pal().faint));
+                ui.label(RichText::new(src.path()).monospace().size(12.5).color(pal().text));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     let tag = match src {
                         DiffSource::Unstaged { untracked: true, .. } => "untracked".to_string(),
@@ -249,14 +249,14 @@ impl App {
                         DiffSource::Staged(_) => "staged".to_string(),
                         DiffSource::Commit { hash, .. } => hash[..7.min(hash.len())].to_string(),
                     };
-                    egui::Frame::new().fill(hex(0xE3EEFD)).corner_radius(9).inner_margin(Margin::symmetric(8, 2)).show(ui, |ui| {
-                        ui.label(RichText::new(tag).monospace().size(11.5).color(ACCENT));
+                    egui::Frame::new().fill(pal().hash_pill).corner_radius(9).inner_margin(Margin::symmetric(8, 2)).show(ui, |ui| {
+                        ui.label(RichText::new(tag).monospace().size(11.5).color(pal().accent));
                     });
                 });
             });
         });
         let sep = ui.cursor().min.y;
-        ui.painter().hline(ui.max_rect().x_range(), sep, Stroke::new(1.0_f32, BORDER));
+        ui.painter().hline(ui.max_rect().x_range(), sep, Stroke::new(1.0_f32, pal().border));
         if let Some(p) = &self.image_preview {
             if image_view::show(ui, p) {
                 acts.push(Act::OpenImage);
@@ -265,7 +265,7 @@ impl App {
         }
         if self.diff.is_empty() {
             ui.add_space(16.0);
-            ui.label(RichText::new("   No changes to show").color(MUTED));
+            ui.label(RichText::new("   No changes to show").color(pal().muted));
             return;
         }
         let font = FontId::monospace(12.5);
@@ -279,24 +279,24 @@ impl App {
                 let (rect, _) = ui.allocate_exact_size(vec2(width, 20.0), Sense::hover());
                 let p = ui.painter();
                 let (bg, gbg, fg, sign) = match line.kind {
-                    Kind::Add => (ADD_BG, ADD_GUTTER, TEXT, "+"),
-                    Kind::Del => (DEL_BG, DEL_GUTTER, TEXT, "-"),
-                    Kind::Hunk => (HUNK_BG, HUNK_BG, ACCENT, ""),
-                    Kind::Meta => (BG, GUTTER_BG, FAINT, ""),
-                    Kind::Ctx => (BG, GUTTER_BG, TEXT, ""),
+                    Kind::Add => (pal().add_bg, pal().add_gutter, pal().text, "+"),
+                    Kind::Del => (pal().del_bg, pal().del_gutter, pal().text, "-"),
+                    Kind::Hunk => (pal().hunk_bg, pal().hunk_bg, pal().accent, ""),
+                    Kind::Meta => (pal().bg, pal().gutter_bg, pal().faint, ""),
+                    Kind::Ctx => (pal().bg, pal().gutter_bg, pal().text, ""),
                 };
                 p.rect_filled(rect, 0.0, bg);
                 let g = Rect::from_min_size(rect.min, vec2(gutter, rect.height()));
                 p.rect_filled(g, 0.0, gbg);
-                p.vline(g.right(), rect.y_range(), Stroke::new(1.0_f32, BORDER));
+                p.vline(g.right(), rect.y_range(), Stroke::new(1.0_f32, pal().border));
                 let y = rect.center().y;
                 let num = |n: Option<u32>| n.map(|n| n.to_string()).unwrap_or_default();
-                p.text(pos2(rect.left() + num_w - 6.0, y), Align2::RIGHT_CENTER, num(line.old), font.clone(), FAINT);
-                p.text(pos2(rect.left() + gutter - 8.0, y), Align2::RIGHT_CENTER, num(line.new), font.clone(), FAINT);
+                p.text(pos2(rect.left() + num_w - 6.0, y), Align2::RIGHT_CENTER, num(line.old), font.clone(), pal().faint);
+                p.text(pos2(rect.left() + gutter - 8.0, y), Align2::RIGHT_CENTER, num(line.new), font.clone(), pal().faint);
                 let x = g.right() + 10.0;
                 let sign_color = match line.kind {
-                    Kind::Add => GREEN,
-                    Kind::Del => RED,
+                    Kind::Add => pal().green,
+                    Kind::Del => pal().red,
                     _ => fg,
                 };
                 p.text(pos2(x, y), Align2::LEFT_CENTER, sign, font.clone(), sign_color);

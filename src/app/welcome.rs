@@ -42,16 +42,16 @@ fn check_row(ui: &mut egui::Ui, ok: Option<bool>, title: &str, detail: &str, act
                 ui.add(egui::Spinner::new().size(16.0));
             }
             Some(true) => {
-                ui.label(RichText::new(icon::CHECK_CIRCLE).size(18.0).color(GREEN));
+                ui.label(RichText::new(icon::CHECK_CIRCLE).size(18.0).color(pal().green));
             }
             Some(false) => {
-                ui.label(RichText::new(icon::WARNING_CIRCLE).size(18.0).color(AMBER));
+                ui.label(RichText::new(icon::WARNING_CIRCLE).size(18.0).color(pal().amber));
             }
         }
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 1.0;
-            ui.label(bold(title).size(13.5).color(TEXT));
-            ui.label(RichText::new(detail).size(12.0).color(MUTED));
+            ui.label(bold(title).size(13.5).color(pal().text));
+            ui.label(RichText::new(detail).size(12.0).color(pal().muted));
         });
         ui.with_layout(Layout::right_to_left(Align::Center), action);
     });
@@ -79,7 +79,7 @@ impl App {
         }
         let mut skip = false;
         let mut error = None;
-        egui::CentralPanel::default().frame(egui::Frame::new().fill(SIDEBAR)).show(ctx, |ui| {
+        egui::CentralPanel::default().frame(egui::Frame::new().fill(pal().sidebar)).show(ctx, |ui| {
             let full = ui.max_rect();
             drag_window(ui, Rect::from_min_size(full.min, vec2(full.width(), TOOLBAR_H)), "welcome_drag");
             let Some(w) = &mut self.welcome else { return };
@@ -90,13 +90,13 @@ impl App {
                         ui.add(egui::Image::new(logo).fit_to_exact_size(vec2(96.0, 96.0)));
                     }
                     ui.add_space(10.0);
-                    ui.label(bold("Welcome to Kestrel").size(26.0).color(TEXT));
+                    ui.label(bold("Welcome to Kestrel").size(26.0).color(pal().text));
                     ui.add_space(2.0);
-                    ui.label(RichText::new("A git client with Claude Code built in.").size(14.0).color(MUTED));
+                    ui.label(RichText::new("A git client with Claude Code built in.").size(14.0).color(pal().muted));
                     ui.add_space(24.0);
 
                     let width = 460.0_f32.min(ui.available_width() - 32.0);
-                    egui::Frame::new().fill(BG).stroke(Stroke::new(1.0_f32, BORDER)).corner_radius(12).inner_margin(Margin::symmetric(18, 14)).show(ui, |ui| {
+                    egui::Frame::new().fill(pal().bg).stroke(Stroke::new(1.0_f32, pal().border)).corner_radius(12).inner_margin(Margin::symmetric(18, 14)).show(ui, |ui| {
                         ui.set_width(width);
                         ui.with_layout(Layout::top_down(Align::Min), |ui| {
                             list_title(ui, "GET SET UP");
@@ -161,18 +161,18 @@ impl App {
                     ui.horizontal(|ui| {
                         let bw = 170.0;
                         ui.add_space((ui.available_width() - bw * 2.0 - 10.0) / 2.0);
-                        let open = egui::Button::new(RichText::new(format!("{}  Open repository…", icon::FOLDER_OPEN)).color(ON_ACCENT)).fill(ACCENT);
+                        let open = egui::Button::new(RichText::new(format!("{}  Open repository…", icon::FOLDER_OPEN)).color(pal().on_accent)).fill(pal().accent);
                         if ui.add_sized([bw, 34.0], open).clicked() {
                             acts.push(Act::Open);
                         }
-                        if ui.add_sized([bw, 34.0], egui::Button::new(format!("{}  Clone repository…", icon::DOWNLOAD_SIMPLE)).fill(BG).stroke(Stroke::new(1.0_f32, BORDER_STRONG))).clicked() {
+                        if ui.add_sized([bw, 34.0], egui::Button::new(format!("{}  Clone repository…", icon::DOWNLOAD_SIMPLE)).fill(pal().bg).stroke(Stroke::new(1.0_f32, pal().border_strong))).clicked() {
                             acts.push(Act::OpenClone);
                         }
                     });
                     ui.add_space(8.0);
-                    ui.label(RichText::new("or drop a folder onto this window").size(12.0).color(FAINT));
+                    ui.label(RichText::new("or drop a folder onto this window").size(12.0).color(pal().faint));
                     ui.add_space(14.0);
-                    if ui.add(egui::Button::new(RichText::new("Skip for now").size(12.5).color(MUTED)).frame(false)).clicked() {
+                    if ui.add(egui::Button::new(RichText::new("Skip for now").size(12.5).color(pal().muted)).frame(false)).clicked() {
                         skip = true;
                     }
                     ui.add_space(24.0);

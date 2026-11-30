@@ -109,6 +109,11 @@ machine are skipped.
 The **Docs** view shows the repository's specs, documentation and tasks, and how they depend on each
 other. See [Docs view](docs-view.md) for what it reads and how to write files it understands.
 
+## Appearance
+
+Light, dark, or matching the system (the default): pick in the profile switcher menu, under
+**Appearance**. The choice applies to all profiles.
+
 ## Where Kestrel keeps data
 
 | | macOS | Windows | Linux |

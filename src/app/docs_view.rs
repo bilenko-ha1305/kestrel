@@ -81,9 +81,9 @@ impl DocsState {
 
 pub(super) fn kind_color(k: DocKind) -> Color32 {
     match k {
-        DocKind::Spec => hex(0x8250DF),
-        DocKind::Doc => hex(0x0A7EA4),
-        DocKind::Task => hex(0xD4760A),
+        DocKind::Spec => pal().spec,
+        DocKind::Doc => pal().doc,
+        DocKind::Task => pal().task,
     }
 }
 
@@ -105,7 +105,7 @@ fn relation(k: EdgeKind) -> &'static str {
 
 /// Shortens `text` with "…" to fit `max_w`.
 fn elide(p: &egui::Painter, text: &str, font: &FontId, max_w: f32) -> String {
-    let width = |s: &str| p.layout_no_wrap(s.to_string(), font.clone(), TEXT).size().x;
+    let width = |s: &str| p.layout_no_wrap(s.to_string(), font.clone(), pal().text).size().x;
     if width(text) <= max_w {
         return text.to_string();
     }
@@ -146,10 +146,10 @@ fn docs_list(ctx: &egui::Context, st: &mut DocsState, acts: &mut Vec<Act>) {
         .resizable(true)
         .default_width(280.0)
         .width_range(200.0..=480.0)
-        .frame(egui::Frame::new().fill(BG).inner_margin(Margin::symmetric(10, 10)).stroke(Stroke::new(1.0_f32, BORDER)))
+        .frame(egui::Frame::new().fill(pal().bg).inner_margin(Margin::symmetric(10, 10)).stroke(Stroke::new(1.0_f32, pal().border)))
         .show(ctx, |ui| {
             ui.horizontal(|ui| {
-                ui.label(bold("Specs, docs & tasks").size(14.0).color(TEXT));
+                ui.label(bold("Specs, docs & tasks").size(14.0).color(pal().text));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if icon_button(ui, icon::ARROWS_CLOCKWISE, false).on_hover_text("Rescan files").clicked() {
                         acts.push(Act::RescanDocs);
@@ -164,10 +164,10 @@ fn docs_list(ctx: &egui::Context, st: &mut DocsState, acts: &mut Vec<Act>) {
                 for k in DocKind::ALL {
                     let n = st.graph.docs.iter().filter(|d| d.kind == k).count();
                     let on = !st.hidden.contains(&k);
-                    let text = RichText::new(format!("{} {} {n}", kind_icon(k), k.label())).size(12.0).color(if on { kind_color(k) } else { FAINT });
+                    let text = RichText::new(format!("{} {} {n}", kind_icon(k), k.label())).size(12.0).color(if on { kind_color(k) } else { pal().faint });
                     let chip = egui::Button::new(text)
-                        .fill(if on { mix(kind_color(k), BG, 0.9) } else { BG })
-                        .stroke(Stroke::new(1.0_f32, if on { mix(kind_color(k), BG, 0.6) } else { BORDER }))
+                        .fill(if on { mix(kind_color(k), pal().bg, 0.9) } else { pal().bg })
+                        .stroke(Stroke::new(1.0_f32, if on { mix(kind_color(k), pal().bg, 0.6) } else { pal().border }))
                         .corner_radius(10);
                     if ui.add(chip).on_hover_text(if on { "Hide" } else { "Show" }).clicked() {
                         if on {
@@ -179,7 +179,7 @@ fn docs_list(ctx: &egui::Context, st: &mut DocsState, acts: &mut Vec<Act>) {
                 }
             });
             if st.graph.truncated {
-                ui.label(RichText::new("Large repository: only the first 2000 files are shown.").size(11.5).color(AMBER));
+                ui.label(RichText::new("Large repository: only the first 2000 files are shown.").size(11.5).color(pal().amber));
             }
             ui.add_space(4.0);
             egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
@@ -209,7 +209,7 @@ fn doc_row(ui: &mut egui::Ui, st: &DocsState, i: usize) -> Response {
     let p = ui.painter();
     let selected = st.selected == Some(i);
     if selected || resp.hovered() {
-        p.rect_filled(rect, CornerRadius::same(6), if selected { FILE_SEL } else { ROW_HOVER });
+        p.rect_filled(rect, CornerRadius::same(6), if selected { pal().file_sel } else { pal().row_hover });
     }
     p.text(pos2(rect.left() + 8.0, rect.top() + 13.0), Align2::LEFT_CENTER, kind_icon(d.kind), FontId::proportional(14.0), kind_color(d.kind));
     let right = match (d.tasks, &d.status) {
@@ -217,34 +217,34 @@ fn doc_row(ui: &mut egui::Ui, st: &DocsState, i: usize) -> Response {
         (_, Some(s)) => s.clone(),
         _ => String::new(),
     };
-    let rw = if right.is_empty() { 0.0 } else { p.layout_no_wrap(right.clone(), FontId::proportional(11.0), FAINT).size().x + 8.0 };
+    let rw = if right.is_empty() { 0.0 } else { p.layout_no_wrap(right.clone(), FontId::proportional(11.0), pal().faint).size().x + 8.0 };
     if !right.is_empty() {
-        p.text(pos2(rect.right() - 6.0, rect.top() + 13.0), Align2::RIGHT_CENTER, &right, FontId::proportional(11.0), MUTED);
+        p.text(pos2(rect.right() - 6.0, rect.top() + 13.0), Align2::RIGHT_CENTER, &right, FontId::proportional(11.0), pal().muted);
     }
     let font = FontId::proportional(13.0);
     let title = elide(p, &d.title, &font, rect.width() - 36.0 - rw);
-    p.text(pos2(rect.left() + 28.0, rect.top() + 13.0), Align2::LEFT_CENTER, title, font, TEXT);
+    p.text(pos2(rect.left() + 28.0, rect.top() + 13.0), Align2::LEFT_CENTER, title, font, pal().text);
     let small = FontId::proportional(11.0);
     let path = elide(p, &d.path, &small, rect.width() - 36.0);
-    p.text(pos2(rect.left() + 28.0, rect.top() + 29.0), Align2::LEFT_CENTER, path, small, FAINT);
+    p.text(pos2(rect.left() + 28.0, rect.top() + 29.0), Align2::LEFT_CENTER, path, small, pal().faint);
     resp.on_hover_text(&d.path)
 }
 
 fn canvas(ctx: &egui::Context, st: &mut DocsState, acts: &mut Vec<Act>) {
-    egui::CentralPanel::default().frame(egui::Frame::new().fill(hex(0xFAFAFB))).show(ctx, |ui| {
+    egui::CentralPanel::default().frame(egui::Frame::new().fill(pal().canvas)).show(ctx, |ui| {
         let full = ui.max_rect();
         if st.graph.docs.is_empty() {
             ui.vertical_centered(|ui| {
                 ui.add_space(full.height() * 0.32);
-                ui.label(RichText::new(icon::TREE_STRUCTURE).size(36.0).color(BORDER_STRONG));
+                ui.label(RichText::new(icon::TREE_STRUCTURE).size(36.0).color(pal().border_strong));
                 ui.add_space(8.0);
-                ui.label(bold("No Markdown files in this repository").size(16.0).color(TEXT));
+                ui.label(bold("No Markdown files in this repository").size(16.0).color(pal().text));
                 ui.add_space(4.0);
                 for line in [
                     "Specs, docs and tasks are .md files: specs/, docs/, tasks/, .kiro/specs/, ADRs, RFCs…",
                     "Dependencies come from front matter (depends_on, blocked_by), \"Depends on:\" lines and links.",
                 ] {
-                    ui.label(RichText::new(line).size(12.5).color(MUTED));
+                    ui.label(RichText::new(line).size(12.5).color(pal().muted));
                 }
             });
             return;
@@ -303,15 +303,15 @@ fn canvas(ctx: &egui::Context, st: &mut DocsState, acts: &mut Vec<Act>) {
         let bar = Rect::from_min_size(full.left_top() + vec2(12.0, 10.0), vec2(full.width() - 24.0, 30.0));
         ui.scope_builder(egui::UiBuilder::new().max_rect(bar), |ui| {
             ui.horizontal(|ui| {
-                egui::Frame::new().fill(BG).stroke(Stroke::new(1.0_f32, BORDER)).corner_radius(8).inner_margin(Margin::symmetric(10, 5)).show(ui, |ui| {
+                egui::Frame::new().fill(pal().bg).stroke(Stroke::new(1.0_f32, pal().border)).corner_radius(8).inner_margin(Margin::symmetric(10, 5)).show(ui, |ui| {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 10.0;
                         for k in DocKind::ALL {
                             ui.label(RichText::new(format!("{} {}", kind_icon(k), k.label())).size(12.0).color(kind_color(k)));
                         }
-                        ui.label(RichText::new("·").color(FAINT));
+                        ui.label(RichText::new("·").color(pal().faint));
                         let n = st.graph.edges.len();
-                        ui.label(RichText::new(format!("{} files · {n} relations", st.graph.docs.len())).size(12.0).color(MUTED))
+                        ui.label(RichText::new(format!("{} files · {n} relations", st.graph.docs.len())).size(12.0).color(pal().muted))
                             .on_hover_text("Solid: declared dependency (front matter, \"Depends on:\" lines)\nDashed: folder order (requirements → design → tasks)\nDotted: link in the text\nArrows point from a dependency to what builds on it.");
                     });
                 });
@@ -328,19 +328,19 @@ fn draw_node(p: &egui::Painter, st: &DocsState, i: usize, r: Rect, hovered: bool
     let a = if faded { 0.3 } else { 1.0 };
     let selected = st.selected == Some(i);
     let color = kind_color(d.kind);
-    p.rect_filled(r.translate(vec2(0.0, 2.0)), CornerRadius::same(9), hex(0xE6E6EA).gamma_multiply(a));
+    p.rect_filled(r.translate(vec2(0.0, 2.0)), CornerRadius::same(9), pal().node_shadow.gamma_multiply(a));
     let stroke = if selected {
-        Stroke::new(2.0_f32, ACCENT)
+        Stroke::new(2.0_f32, pal().accent)
     } else {
-        Stroke::new(1.0_f32, if hovered { BORDER_STRONG } else { BORDER }.gamma_multiply(a))
+        Stroke::new(1.0_f32, if hovered { pal().border_strong } else { pal().border }.gamma_multiply(a))
     };
-    p.rect(r, CornerRadius::same(9), BG.gamma_multiply(a.max(0.85)), stroke, StrokeKind::Inside);
+    p.rect(r, CornerRadius::same(9), pal().bg.gamma_multiply(a.max(0.85)), stroke, StrokeKind::Inside);
     let strip = Rect::from_min_size(r.left_top() + vec2(0.0, 10.0), vec2(3.0, r.height() - 20.0));
     p.rect_filled(strip, CornerRadius::same(2), color.gamma_multiply(a));
     p.text(pos2(r.left() + 18.0, r.top() + 20.0), Align2::CENTER_CENTER, kind_icon(d.kind), FontId::proportional(15.0), color.gamma_multiply(a));
     let title_font = bold_font(13.0);
     let title = elide(p, &d.title, &title_font, r.width() - 44.0);
-    p.text(pos2(r.left() + 32.0, r.top() + 20.0), Align2::LEFT_CENTER, title, title_font, TEXT.gamma_multiply(a));
+    p.text(pos2(r.left() + 32.0, r.top() + 20.0), Align2::LEFT_CENTER, title, title_font, pal().text.gamma_multiply(a));
 
     let small = FontId::proportional(11.0);
     let right = match (d.tasks, &d.status) {
@@ -348,19 +348,19 @@ fn draw_node(p: &egui::Painter, st: &DocsState, i: usize, r: Rect, hovered: bool
         (_, Some(s)) => s.clone(),
         _ => String::new(),
     };
-    let rw = if right.is_empty() { 0.0 } else { p.layout_no_wrap(right.clone(), small.clone(), MUTED).size().x + 10.0 };
+    let rw = if right.is_empty() { 0.0 } else { p.layout_no_wrap(right.clone(), small.clone(), pal().muted).size().x + 10.0 };
     let dir = if d.dir().is_empty() { "/".to_string() } else { d.dir().to_string() };
     let sub = elide(p, &dir, &small, r.width() - 44.0 - rw);
-    p.text(pos2(r.left() + 32.0, r.top() + 38.0), Align2::LEFT_CENTER, sub, small.clone(), FAINT.gamma_multiply(a));
+    p.text(pos2(r.left() + 32.0, r.top() + 38.0), Align2::LEFT_CENTER, sub, small.clone(), pal().faint.gamma_multiply(a));
     if !right.is_empty() {
-        p.text(pos2(r.right() - 12.0, r.top() + 38.0), Align2::RIGHT_CENTER, right, small, MUTED.gamma_multiply(a));
+        p.text(pos2(r.right() - 12.0, r.top() + 38.0), Align2::RIGHT_CENTER, right, small, pal().muted.gamma_multiply(a));
     }
     let (done, total) = d.tasks;
     if total > 0 {
         let track = Rect::from_min_size(pos2(r.left() + 32.0, r.bottom() - 9.0), vec2(r.width() - 44.0, 3.0));
-        p.rect_filled(track, CornerRadius::same(2), SURFACE_HI.gamma_multiply(a));
+        p.rect_filled(track, CornerRadius::same(2), pal().surface_hi.gamma_multiply(a));
         let filled = Rect::from_min_size(track.min, vec2(track.width() * done as f32 / total as f32, 3.0));
-        p.rect_filled(filled, CornerRadius::same(2), GREEN.gamma_multiply(a));
+        p.rect_filled(filled, CornerRadius::same(2), pal().green.gamma_multiply(a));
     }
 }
 
@@ -377,11 +377,11 @@ fn draw_edge(p: &egui::Painter, a: Rect, b: Rect, kind: EdgeKind, focused: bool,
         (s, s - vec2(out, 0.0), e - vec2(out, 0.0), e)
     };
     let base = match kind {
-        EdgeKind::Depends => hex(0x8E8E96),
-        EdgeKind::Implied => hex(0xA6A6B0),
-        EdgeKind::Link => hex(0xBDBDC6),
+        EdgeKind::Depends => pal().edge_depends,
+        EdgeKind::Implied => pal().edge_implied,
+        EdgeKind::Link => pal().edge_link,
     };
-    let color = if focused { ACCENT } else if faded { base.gamma_multiply(0.25) } else { base };
+    let color = if focused { pal().accent } else if faded { base.gamma_multiply(0.25) } else { base };
     let width = if focused { 2.0 } else { 1.4 };
     let stroke = Stroke::new(width, color);
     let curve = egui::epaint::CubicBezierShape::from_points_stroke([start, c1, c2, end], false, Color32::TRANSPARENT, stroke);
@@ -404,20 +404,20 @@ fn reader(ctx: &egui::Context, st: &mut DocsState, i: usize, repo: &Path, acts: 
         .resizable(true)
         .default_height(400.0)
         .min_height(140.0)
-        .frame(egui::Frame::new().fill(BG).stroke(Stroke::new(1.0_f32, BORDER)))
+        .frame(egui::Frame::new().fill(pal().bg).stroke(Stroke::new(1.0_f32, pal().border)))
         .show(ctx, |ui| {
             let DocsState { graph, md, .. } = st;
             let d = &graph.docs[i];
             egui::Frame::new().inner_margin(Margin { left: 16, right: 12, top: 10, bottom: 8 }).show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.label(RichText::new(kind_icon(d.kind)).size(17.0).color(kind_color(d.kind)));
-                    ui.label(bold(&d.title).size(16.0).color(TEXT));
+                    ui.label(bold(&d.title).size(16.0).color(pal().text));
                     if let Some(s) = &d.status {
-                        ui.label(RichText::new(format!(" {s} ")).size(11.5).color(MUTED).background_color(SURFACE_HI));
+                        ui.label(RichText::new(format!(" {s} ")).size(11.5).color(pal().muted).background_color(pal().surface_hi));
                     }
                     let (done, total) = d.tasks;
                     if total > 0 {
-                        ui.label(RichText::new(format!("{done}/{total} done")).size(12.0).color(if done == total { GREEN } else { MUTED }));
+                        ui.label(RichText::new(format!("{done}/{total} done")).size(12.0).color(if done == total { pal().green } else { pal().muted }));
                     }
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if icon_button(ui, icon::X, false).on_hover_text("Close").clicked() {
@@ -432,18 +432,18 @@ fn reader(ctx: &egui::Context, st: &mut DocsState, i: usize, repo: &Path, acts: 
                         }
                     });
                 });
-                ui.label(RichText::new(&d.path).size(12.0).color(FAINT));
+                ui.label(RichText::new(&d.path).size(12.0).color(pal().faint));
                 let chips = |ui: &mut egui::Ui, label: &str, items: Vec<(usize, EdgeKind)>, acts: &mut Vec<Act>| {
                     if items.is_empty() {
                         return;
                     }
                     ui.horizontal_wrapped(|ui| {
                         ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
-                        ui.label(RichText::new(label).size(12.0).color(MUTED));
+                        ui.label(RichText::new(label).size(12.0).color(pal().muted));
                         for (j, kind) in items {
                             let o = &graph.docs[j];
                             let text = RichText::new(format!("{} {}", kind_icon(o.kind), o.title)).size(12.0).color(kind_color(o.kind));
-                            let chip = egui::Button::new(text).fill(mix(kind_color(o.kind), BG, 0.92)).stroke(Stroke::NONE).corner_radius(10);
+                            let chip = egui::Button::new(text).fill(mix(kind_color(o.kind), pal().bg, 0.92)).stroke(Stroke::NONE).corner_radius(10);
                             if ui.add(chip).on_hover_text(format!("{}\n{}", o.path, relation(kind))).clicked() {
                                 acts.push(Act::SelectDoc(j, true));
                             }

@@ -248,6 +248,9 @@ pub struct Store {
     /// The start screen was opened past (a repo opened, or skipped).
     #[serde(default)]
     pub welcomed: bool,
+    /// "light", "dark", or empty to follow the system.
+    #[serde(default)]
+    pub theme: String,
 }
 
 fn entry(profile_id: &str, p: Provider) -> Result<keyring::Entry, String> {

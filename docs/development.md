@@ -46,8 +46,9 @@ docs/           this documentation
   `platform::command`, which hides console windows on Windows.
 - **Run git through `git::run` / `git::output`**, which add the profile environment and disable
   prompts.
-- **Design tokens** (colors, sizes) are in `app/theme.rs`: light, minimal, macOS-like. Use them instead
-  of new literals.
+- **Colors come from the palette** in `app/theme.rs`: `pal().text`, `pal().border`, … Each field has a
+  light and a dark value; add a field (to both `LIGHT` and `DARK`) instead of writing a color literal
+  in a panel. Sizes are constants there too.
 - **Tests** sit next to the code (`#[cfg(test)]`). Parsing and layout logic is kept UI-free so it can be
   tested.
 

@@ -11,7 +11,8 @@ Desktop git client with Claude Code built in. Rust + egui/eframe 0.31, one binar
 - State changes go through the `Act` enum and `App::apply`; panels only push actions.
 - Repository operations use the `git` CLI via `git::run` / `git::output`, never libgit2.
 - OS differences belong in `src/platform.rs`; spawn processes with `platform::command`.
-- Use the design tokens in `src/app/theme.rs`; the look is light, minimal, macOS-like.
+- Colors come from the palette in `src/app/theme.rs` (`pal().text`, …), which has light and dark
+  versions; never hard-code a color in a panel. The look is minimal, macOS-like.
 - Float literals for egui `impl Into<f32>` parameters need `_f32` (`Stroke::new(1.0_f32, …)`).
 - Tokens never go to Claude or into command arguments; only through env vars to git.
 - Keep parsing/layout logic UI-free and unit-tested (`docs.rs`, `graph.rs`, `git.rs`).

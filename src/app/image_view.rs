@@ -102,15 +102,15 @@ pub(super) fn show(ui: &mut egui::Ui, p: &ImagePreview) -> bool {
                 (Some(_), Some(_)) => {
                     let col = ((w - 20.0) / 2.0).max(120.0);
                     ui.horizontal_top(|ui| {
-                        clicked |= column(ui, "Before", &p.before, col, max_h, RED);
+                        clicked |= column(ui, "Before", &p.before, col, max_h, pal().red);
                         ui.add_space(20.0);
-                        clicked |= column(ui, "After", &p.after, col, max_h, GREEN);
+                        clicked |= column(ui, "After", &p.after, col, max_h, pal().green);
                     });
                 }
-                (None, Some(_)) => clicked |= column(ui, "Added", &p.after, w, max_h, GREEN),
-                (Some(_), None) => clicked |= column(ui, "Deleted", &p.before, w, max_h, RED),
+                (None, Some(_)) => clicked |= column(ui, "Added", &p.after, w, max_h, pal().green),
+                (Some(_), None) => clicked |= column(ui, "Deleted", &p.before, w, max_h, pal().red),
                 (None, None) => {
-                    ui.label(RichText::new("The file isn't available on either side.").color(MUTED));
+                    ui.label(RichText::new("The file isn't available on either side.").color(pal().muted));
                 }
             }
         });
@@ -122,9 +122,9 @@ fn title(ui: &mut egui::Ui, text: &str, side: &Side, accent: Color32) {
     ui.horizontal(|ui| {
         let (dot, _) = ui.allocate_exact_size(vec2(8.0, 8.0), Sense::hover());
         ui.painter().circle_filled(dot.center(), 4.0, accent);
-        ui.label(bold(text).size(12.5).color(TEXT));
+        ui.label(bold(text).size(12.5).color(pal().text));
         if let Some(Ok(pic)) = side {
-            ui.label(RichText::new(info(pic)).size(11.5).color(FAINT));
+            ui.label(RichText::new(info(pic)).size(11.5).color(pal().faint));
         }
     });
 }
@@ -138,17 +138,17 @@ fn column(ui: &mut egui::Ui, text: &str, side: &Side, width: f32, max_h: f32, ac
         ui.add_space(6.0);
         match side {
             None => {
-                ui.label(RichText::new("—").color(FAINT));
+                ui.label(RichText::new("—").color(pal().faint));
             }
             Some(Err(e)) => {
-                ui.label(RichText::new(e).size(12.0).color(MUTED));
+                ui.label(RichText::new(e).size(12.0).color(pal().muted));
             }
             Some(Ok(pic)) => {
                 let (rect, resp) = ui.allocate_exact_size(fit(pic.size, vec2(width, max_h)), Sense::click());
                 let p = ui.painter();
                 checkerboard(p, rect);
                 paint(p, pic, rect, 1.0);
-                let stroke = if resp.hovered() { Stroke::new(1.5_f32, ACCENT) } else { Stroke::new(1.0_f32, BORDER) };
+                let stroke = if resp.hovered() { Stroke::new(1.5_f32, pal().accent) } else { Stroke::new(1.0_f32, pal().border) };
                 p.rect_stroke(rect, CornerRadius::ZERO, stroke, StrokeKind::Outside);
                 clicked = resp.on_hover_cursor(egui::CursorIcon::ZoomIn).on_hover_text("Open").clicked();
             }
@@ -193,8 +193,8 @@ pub(super) fn viewer(ctx: &egui::Context, v: &mut Viewer, p: &ImagePreview, path
         let size = vec2(screen.width() - 120.0, screen.height() - 120.0).max(vec2(400.0, 300.0));
         ui.set_width(size.x);
         ui.horizontal(|ui| {
-            ui.label(RichText::new(icon::IMAGE).size(16.0).color(FAINT));
-            ui.label(RichText::new(path).monospace().size(13.0).color(TEXT));
+            ui.label(RichText::new(icon::IMAGE).size(16.0).color(pal().faint));
+            ui.label(RichText::new(path).monospace().size(13.0).color(pal().text));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if icon_button(ui, icon::X, false).on_hover_text("Close (Esc)").clicked() {
                     keep = false;
@@ -235,9 +235,9 @@ pub(super) fn viewer(ctx: &egui::Context, v: &mut Viewer, p: &ImagePreview, path
 
 fn side_by_side(ui: &mut egui::Ui, p: &ImagePreview, area: Vec2, actual: bool) {
     let sides: Vec<(&str, &Side, Color32)> = match (&p.before, &p.after) {
-        (Some(_), Some(_)) => vec![("Before", &p.before, RED), ("After", &p.after, GREEN)],
-        (None, Some(_)) => vec![("Added", &p.after, GREEN)],
-        (Some(_), None) => vec![("Deleted", &p.before, RED)],
+        (Some(_), Some(_)) => vec![("Before", &p.before, pal().red), ("After", &p.after, pal().green)],
+        (None, Some(_)) => vec![("Added", &p.after, pal().green)],
+        (Some(_), None) => vec![("Deleted", &p.before, pal().red)],
         (None, None) => vec![],
     };
     let gap = 24.0;
@@ -258,10 +258,10 @@ fn side_by_side(ui: &mut egui::Ui, p: &ImagePreview, area: Vec2, actual: bool) {
                         let rect = Rect::from_center_size(cell.center(), view_size(pic.size, col, actual));
                         checkerboard(ui.painter(), rect);
                         paint(ui.painter(), pic, rect, 1.0);
-                        ui.painter().rect_stroke(rect, CornerRadius::ZERO, Stroke::new(1.0_f32, BORDER), StrokeKind::Outside);
+                        ui.painter().rect_stroke(rect, CornerRadius::ZERO, Stroke::new(1.0_f32, pal().border), StrokeKind::Outside);
                     }
                     Some(Err(e)) => {
-                        ui.painter().text(cell.center(), Align2::CENTER_CENTER, e, FontId::proportional(13.0), MUTED);
+                        ui.painter().text(cell.center(), Align2::CENTER_CENTER, e, FontId::proportional(13.0), pal().muted);
                     }
                     None => {}
                 }
@@ -273,15 +273,15 @@ fn side_by_side(ui: &mut egui::Ui, p: &ImagePreview, area: Vec2, actual: bool) {
 /// Swipe and onion skin: both images in one box, at the same scale.
 fn overlay(ui: &mut egui::Ui, v: &mut Viewer, before: &Picture, after: &Picture, area: Vec2) {
     ui.horizontal(|ui| {
-        title(ui, "Before", &None, RED);
-        ui.label(RichText::new(info(before)).size(11.5).color(FAINT));
+        title(ui, "Before", &None, pal().red);
+        ui.label(RichText::new(info(before)).size(11.5).color(pal().faint));
         ui.add_space(16.0);
-        title(ui, "After", &None, GREEN);
-        ui.label(RichText::new(info(after)).size(11.5).color(FAINT));
+        title(ui, "After", &None, pal().green);
+        ui.label(RichText::new(info(after)).size(11.5).color(pal().faint));
         if v.mode == Compare::Onion {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.add(egui::Slider::new(&mut v.opacity, 0.0..=1.0).show_value(false));
-                ui.label(RichText::new("After opacity").size(12.0).color(MUTED));
+                ui.label(RichText::new("After opacity").size(12.0).color(pal().muted));
             });
         }
     });
@@ -304,15 +304,15 @@ fn overlay(ui: &mut egui::Ui, v: &mut Viewer, before: &Picture, after: &Picture,
             // Before on the left of the divider, after on the right.
             paint(&p.with_clip_rect(Rect::from_min_max(bx.min, pos2(x, bx.bottom()))), before, rb, 1.0);
             paint(&p.with_clip_rect(Rect::from_min_max(pos2(x, bx.top()), bx.max)), after, ra, 1.0);
-            p.vline(x, bx.y_range(), Stroke::new(2.0_f32, ACCENT));
-            p.circle(pos2(x, bx.center().y), 11.0, BG, Stroke::new(2.0_f32, ACCENT));
-            p.text(pos2(x, bx.center().y), Align2::CENTER_CENTER, icon::ARROWS_LEFT_RIGHT, FontId::proportional(12.0), ACCENT);
+            p.vline(x, bx.y_range(), Stroke::new(2.0_f32, pal().accent));
+            p.circle(pos2(x, bx.center().y), 11.0, pal().bg, Stroke::new(2.0_f32, pal().accent));
+            p.text(pos2(x, bx.center().y), Align2::CENTER_CENTER, icon::ARROWS_LEFT_RIGHT, FontId::proportional(12.0), pal().accent);
             // Which side is which.
             for (text, pos, align) in [("Before", bx.left_top() + vec2(8.0, 8.0), Align2::LEFT_TOP), ("After", bx.right_top() + vec2(-8.0, 8.0), Align2::RIGHT_TOP)] {
-                let g = p.layout_no_wrap(text.to_string(), bold_font(11.5), BG);
+                let g = p.layout_no_wrap(text.to_string(), bold_font(11.5), pal().bg);
                 let r = align.anchor_size(pos, g.size() + vec2(12.0, 6.0));
                 p.rect_filled(r, CornerRadius::same(5), Color32::from_black_alpha(140));
-                p.galley(r.min + vec2(6.0, 3.0), g, BG);
+                p.galley(r.min + vec2(6.0, 3.0), g, pal().bg);
             }
             resp.on_hover_cursor(egui::CursorIcon::ResizeHorizontal);
         }
@@ -322,19 +322,19 @@ fn overlay(ui: &mut egui::Ui, v: &mut Viewer, before: &Picture, after: &Picture,
         }
         Compare::SideBySide => {}
     }
-    p.rect_stroke(bx, CornerRadius::ZERO, Stroke::new(1.0_f32, BORDER), StrokeKind::Outside);
+    p.rect_stroke(bx, CornerRadius::ZERO, Stroke::new(1.0_f32, pal().border), StrokeKind::Outside);
 }
 
 /// Light grey squares behind the image so transparent pixels are visible.
 fn checkerboard(p: &egui::Painter, rect: Rect) {
     const S: f32 = 8.0;
-    p.rect_filled(rect, CornerRadius::ZERO, Color32::WHITE);
+    p.rect_filled(rect, CornerRadius::ZERO, pal().checker_a);
     let (cols, rows) = ((rect.width() / S).ceil() as i32, (rect.height() / S).ceil() as i32);
     for y in 0..rows {
         for x in (y % 2..cols).step_by(2) {
             let min = rect.min + vec2(x as f32 * S, y as f32 * S);
             let cell = Rect::from_min_size(min, vec2(S, S)).intersect(rect);
-            p.rect_filled(cell, CornerRadius::ZERO, hex(0xECECEF));
+            p.rect_filled(cell, CornerRadius::ZERO, pal().checker_b);
         }
     }
 }
