@@ -211,6 +211,8 @@ impl App {
                         }
                     }
 
+                    self.prs_sidebar(ui, acts);
+
                     if !self.tags.is_empty() {
                         section_title(ui, "TAGS");
                         for t in &self.tags {
@@ -345,10 +347,10 @@ impl App {
                     if self.repo.is_some() {
                         // History / Docs switch, right-aligned.
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            let reviews = self.prs.as_ref().map_or(0, |s| s.review_count());
-                            let prs = if reviews > 0 { format!("{}  Pull requests  {reviews}", icon::GIT_PULL_REQUEST) } else { format!("{}  Pull requests", icon::GIT_PULL_REQUEST) };
-                            for (v, label) in [(View::PullRequests, prs), (View::Docs, format!("{}  Docs", icon::TREE_STRUCTURE)), (View::History, format!("{}  History", icon::GIT_COMMIT))] {
-                                if tab_button(ui, &label, self.view == v).clicked() && self.view != v {
+                            for (v, label) in [(View::Docs, format!("{}  Docs", icon::TREE_STRUCTURE)), (View::History, format!("{}  History", icon::GIT_COMMIT))] {
+                                // An open pull request counts as History for the switch.
+                                let on = self.view == v || (v == View::History && self.view == View::PullRequests);
+                                if tab_button(ui, &label, on).clicked() && self.view != v {
                                     acts.push(Act::SetView(v));
                                 }
                             }

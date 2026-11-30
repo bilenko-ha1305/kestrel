@@ -53,7 +53,8 @@ is shown. Kestrel never writes into an existing folder.
 
 - The graph shows every branch, with ref badges, author, short hash and date. Stashes appear as side
   branches off the commit they were made on.
-- **Click a commit** to see its files and diffs in the **Changes** tab.
+- **Click a commit** to see its files and diffs in the **Changes** tab. Its description is collapsed;
+  **Show description** next to the author and date expands it (and keeps it open for other commits).
 - **Images** (PNG, JPEG, GIF, WebP, BMP, ICO, TIFF) show as pictures instead of a diff: *Before* and
   *After* side by side, with size and dimensions. This works in the Commit tab too.
   **Click an image** to open it large: *Side by side*, *Swipe* (drag the divider) or *Onion skin*
@@ -78,14 +79,11 @@ is shown. Kestrel never writes into an existing folder.
 
 ## Pull requests
 
-The **Pull requests** tab (next to History and Docs) lists the open repository's open pull requests
-(GitLab: merge requests), found through its `origin` remote and the profile's account for that host:
-
-- **Review requested:** waiting for your review. The tab shows how many.
-- **Created by you.**
-
-Each row shows the title, number, author and last update, with a *Draft* label for drafts. The lists
-follow the repository tab you switch to; ↻ reloads. Bitbucket isn't supported yet.
+The **Pull requests** section of the sidebar lists the open repository's open pull requests (GitLab:
+merge requests), found through its `origin` remote and the profile's account for that host. Requests
+for your review come first (marked *review*), then your own (with their number, or *draft*). Hover a
+row for its number, author and last update; ↻ reloads. The list follows the repository tab you switch
+to. Bitbucket isn't supported yet.
 
 **Notifications:** while Kestrel is running it checks the active profile's GitHub and GitLab accounts
 every 3 minutes and shows a system notification when a review is requested from you or one of your pull
@@ -94,7 +92,7 @@ that, events that happened while Kestrel was closed are notified on the next sta
 once are summarized in one notification. On macOS, allow notifications for Kestrel in System Settings →
 Notifications if none appear.
 
-**Click a pull request** to open it in Kestrel:
+**Click a pull request** to open it in the main area:
 
 - **Overview:** branches and state; **checks** (GitHub check runs and commit statuses, or the GitLab
   pipeline's jobs) with a summary like *1 failed · 2 passed*, failures first, each opening its log in
@@ -104,7 +102,7 @@ Notifications if none appear.
 - **Check out** fetches it into a local
   `pr-<number>` branch and switches to it, so you can build and test it. Running it again updates
   the branch (fast-forward only).
-- **Open in browser**, ↻ to reload (checks don't refresh on their own), ← back to the lists.
+- **Open in browser**, ↻ to reload (checks don't refresh on their own), ← back to History.
 
 ## Committing
 

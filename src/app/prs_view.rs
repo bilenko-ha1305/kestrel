@@ -65,9 +65,8 @@ impl OpenPr {
 }
 
 impl PrsState {
-    /// How many reviews wait for you (shown on the tab).
-    pub(super) fn review_count(&self) -> usize {
-        self.review.len()
+    pub(super) fn has_open(&self) -> bool {
+        self.open.is_some()
     }
 }
 
@@ -119,7 +118,7 @@ impl App {
     }
 
     /// Shows a pull request in the app (its host must be a connected account).
-    fn open_pr(&mut self, pr: api::PullRequest, ctx: &egui::Context) {
+    pub(super) fn open_pr(&mut self, pr: api::PullRequest, ctx: &egui::Context) {
         let Some((host, project)) = pr.repo.split_once('/') else { return };
         let creds = self.profile().accounts.iter().find(|(_, a)| a.host == host).and_then(|(&p, a)| {
             Some(api::Creds { provider: p, host: a.host.clone(), user: a.auth_user.clone(), token: self.tokens.get(&p)?.clone() })
@@ -148,72 +147,81 @@ impl App {
         }
     }
 
-    pub(super) fn prs_view(&mut self, ctx: &egui::Context, acts: &mut Vec<Act>) {
+    /// Every frame: (re)loads the lists for the open repository and picks up results.
+    pub(super) fn poll_prs(&mut self, ctx: &egui::Context) {
+        if self.repo.is_none() {
+            return;
+        }
         if self.prs.as_ref().is_none_or(|s| s.profile != self.store.active || s.repo != self.repo) {
             self.load_prs(ctx);
         }
-        if self.prs.as_ref().is_some_and(|s| s.open.is_some()) {
-            self.pr_detail_view(ctx, acts);
-            return;
-        }
-        let mut open = None;
-        let Some(st) = &mut self.prs else { return };
-        if let Some(rx) = &st.loading {
-            if let Ok((m, r, e)) = rx.try_recv() {
-                (st.mine, st.review, st.errors) = (m, r, e);
-                st.loading = None;
+        if let Some(st) = &mut self.prs {
+            if let Some(rx) = &st.loading {
+                if let Ok((m, r, e)) = rx.try_recv() {
+                    (st.mine, st.review, st.errors) = (m, r, e);
+                    st.loading = None;
+                }
             }
         }
-        egui::CentralPanel::default().frame(egui::Frame::new().fill(pal().bg).inner_margin(Margin::symmetric(24, 16))).show(ctx, |ui| {
-            ui.horizontal(|ui| {
-                ui.label(bold("Pull requests").size(17.0).color(pal().text));
-                if let Some(h) = &st.here {
-                    let project = h.split_once('/').map(|(_, p)| p).unwrap_or(h);
-                    ui.label(RichText::new(project).size(13.0).color(pal().muted));
-                }
-                if st.loading.is_some() && st.notice.is_none() {
-                    ui.spinner();
-                }
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if icon_button(ui, icon::ARROW_CLOCKWISE, false).on_hover_text("Refresh").clicked() {
-                        acts.push(Act::RefreshPrs);
-                    }
-                });
-            });
-            ui.add_space(8.0);
-            if let Some(n) = &st.notice {
-                ui.label(RichText::new(n).color(pal().muted));
-                if st.here.is_some() && ui.add(egui::Button::new(RichText::new("Manage profiles…").color(pal().accent)).frame(false)).clicked() {
-                    acts.push(Act::ManageProfiles);
-                }
-                return;
+    }
+
+    /// The open pull request, shown in the main area.
+    pub(super) fn prs_view(&mut self, ctx: &egui::Context, acts: &mut Vec<Act>) {
+        self.pr_detail_view(ctx, acts);
+    }
+
+    /// Pull requests section of the sidebar: review requests first, then yours. Click opens one.
+    pub(super) fn prs_sidebar(&self, ui: &mut egui::Ui, acts: &mut Vec<Act>) {
+        let Some(st) = &self.prs else { return };
+        ui.add_space(14.0);
+        ui.horizontal(|ui| {
+            ui.add_space(6.0);
+            let n = st.review.len() + st.mine.len();
+            let title = if n > 0 { format!("PULL REQUESTS · {n}") } else { "PULL REQUESTS".into() };
+            ui.label(bold(title).size(11.0).color(pal().faint));
+            if st.loading.is_some() && st.notice.is_none() {
+                ui.add(egui::Spinner::new().size(11.0));
             }
-            for e in &st.errors {
-                ui.label(RichText::new(e).size(12.5).color(pal().red));
-            }
-            egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-                for (title, list, empty) in [
-                    ("REVIEW REQUESTED", &st.review, "Nothing waiting for your review."),
-                    ("CREATED BY YOU", &st.mine, "No open pull requests."),
-                ] {
-                    let shown: Vec<&api::PullRequest> = list.iter().collect();
-                    ui.add_space(6.0);
-                    list_title(ui, &format!("{title} · {}", shown.len()));
-                    ui.add_space(2.0);
-                    if shown.is_empty() && st.loading.is_none() {
-                        ui.label(RichText::new(empty).size(12.5).color(pal().faint));
-                    }
-                    for p in shown {
-                        if pr_row(ui, p).clicked() {
-                            open = Some(p.clone());
-                        }
-                    }
-                    ui.add_space(10.0);
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let r = ui.add(egui::Button::new(RichText::new(icon::ARROW_CLOCKWISE).size(12.0).color(pal().faint)).frame(false));
+                if r.on_hover_text("Reload pull requests").clicked() {
+                    acts.push(Act::RefreshPrs);
                 }
             });
         });
-        if let Some(p) = open {
-            self.open_pr(p, ctx);
+        ui.add_space(4.0);
+        let note = |ui: &mut egui::Ui, text: &str, color: Color32| {
+            ui.horizontal_wrapped(|ui| {
+                ui.add_space(6.0);
+                ui.label(RichText::new(text).size(11.5).color(color));
+            });
+        };
+        if let Some(n) = &st.notice {
+            note(ui, n, pal().faint);
+            return;
+        }
+        for e in &st.errors {
+            note(ui, e, pal().red);
+        }
+        if st.review.is_empty() && st.mine.is_empty() && st.loading.is_none() && st.errors.is_empty() {
+            note(ui, "No open pull requests.", pal().faint);
+        }
+        let open = st.open.as_ref().filter(|_| self.view == View::PullRequests).map(|o| o.pr.number);
+        let rows = st.review.iter().map(|p| (p, true)).chain(st.mine.iter().filter(|p| !st.review.iter().any(|r| r.number == p.number)).map(|p| (p, false)));
+        for (p, review) in rows {
+            let (ic_color, pill) = if review {
+                (pal().accent, Pill { text: "review".into(), fill: pal().hash_pill, fg: pal().accent })
+            } else if p.draft {
+                (pal().faint, Pill { text: "draft".into(), fill: pal().surface_hi, fg: pal().muted })
+            } else {
+                (pal().green, Pill { text: format!("#{}", p.number), fill: pal().surface_hi, fg: pal().muted })
+            };
+            let hint = if review { "Review requested" } else { "Yours" };
+            let r = sidebar_row(ui, 0, None, icon::GIT_PULL_REQUEST, ic_color, &p.title, false, open == Some(p.number), &[pill])
+                .on_hover_text(format!("{}\n#{} · {} · updated {}\n{hint}", p.title, p.number, p.author, p.updated));
+            if r.clicked() {
+                acts.push(Act::OpenPr(p.clone()));
+            }
         }
     }
 
@@ -245,7 +253,7 @@ impl App {
         egui::CentralPanel::default().frame(egui::Frame::new().fill(pal().bg).inner_margin(Margin::symmetric(24, 14))).show(ctx, |ui| {
             // Header
             ui.horizontal(|ui| {
-                if ui.add(egui::Button::new(RichText::new(format!("{}  Pull requests", icon::ARROW_LEFT)).color(pal().muted)).frame(false)).clicked() {
+                if ui.add(egui::Button::new(RichText::new(format!("{}  History", icon::ARROW_LEFT)).color(pal().muted)).frame(false)).clicked() {
                     close = true;
                 }
                 if o.loading.is_some() {
@@ -396,6 +404,7 @@ impl App {
             if let Some(st) = &mut self.prs {
                 st.open = None;
             }
+            acts.push(Act::SetView(View::History));
         }
         match msg {
             Some(Ok(m)) => self.ok(m),
@@ -469,31 +478,4 @@ fn checks_section(ui: &mut egui::Ui, d: &api::PrDetail) {
             ui.ctx().open_url(egui::OpenUrl::new_tab(&c.url));
         }
     }
-}
-
-/// Two-line row: title (+ draft pill), then #number · author · date.
-fn pr_row(ui: &mut egui::Ui, p: &api::PullRequest) -> Response {
-    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 46.0), Sense::click());
-    let painter = ui.painter();
-    if resp.hovered() {
-        painter.rect_filled(rect, CornerRadius::same(6), pal().row_hover);
-    }
-    let x = rect.left() + 10.0;
-    painter.text(pos2(x, rect.top() + 15.0), Align2::LEFT_CENTER, icon::GIT_PULL_REQUEST, FontId::proportional(15.0), if p.draft { pal().faint } else { pal().green });
-    let tx = x + 24.0;
-    let mut right = rect.right() - 10.0;
-    if p.draft {
-        let g = painter.layout_no_wrap("Draft".into(), bold_font(10.5), pal().muted);
-        let r = Rect::from_min_size(pos2(right - g.size().x - 14.0, rect.top() + 6.0), vec2(g.size().x + 14.0, 18.0));
-        painter.rect_filled(r, CornerRadius::same(9), pal().surface_hi);
-        painter.galley(pos2(r.left() + 7.0, r.center().y - g.size().y / 2.0), g, pal().muted);
-        right = r.left() - 8.0;
-    }
-    let mut job = egui::text::LayoutJob::simple_singleline(p.title.clone(), bold_font(13.5), pal().text);
-    job.wrap = egui::text::TextWrapping::truncate_at_width((right - tx).max(0.0));
-    let g = ui.fonts(|f| f.layout_job(job));
-    painter.galley(pos2(tx, rect.top() + 15.0 - g.size().y / 2.0), g, pal().text);
-    let meta = format!("#{} · {} · updated {}", p.number, p.author, p.updated);
-    painter.text(pos2(tx, rect.top() + 33.0), Align2::LEFT_CENTER, meta, FontId::proportional(12.0), pal().muted);
-    resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(&p.url)
 }

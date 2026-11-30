@@ -155,6 +155,7 @@ enum Act {
     GenMsg,
     ToggleFolder(String),
     ToggleSidebar,
+    ToggleCommitBody,
     ToggleChat,
     SetView(View),
     /// Select a doc; `true` also scrolls the graph to it.
@@ -173,6 +174,8 @@ enum Act {
     /// "light", "dark" or "" (follow the system).
     SetTheme(&'static str),
     RefreshPrs,
+    /// Show a pull request in the main area.
+    OpenPr(api::PullRequest),
 }
 
 fn git_act(args: &[&str]) -> Act {
@@ -199,6 +202,8 @@ pub struct App {
     selected: Option<usize>,
     tab: Tab,
     commit_body: String,
+    /// Show the selected commit's description (collapsed by default).
+    body_open: bool,
     commit_files: Vec<(char, String)>,
     diff_source: Option<DiffSource>,
     diff: Vec<DiffLine>,
@@ -268,6 +273,7 @@ impl App {
             selected: None,
             tab: Tab::Changes,
             commit_body: String::new(),
+            body_open: false,
             commit_files: vec![],
             diff_source: None,
             diff: vec![],
@@ -934,6 +940,11 @@ impl App {
             Act::NewRelease(target) => self.open_release_dialog(target),
             Act::SetTheme(t) => self.store.theme = t.into(),
             Act::RefreshPrs => self.load_prs(ctx),
+            Act::ToggleCommitBody => self.body_open = !self.body_open,
+            Act::OpenPr(pr) => {
+                self.open_pr(pr, ctx);
+                self.view = View::PullRequests;
+            }
             Act::OpenImage => {
                 if self.image_preview.is_some() {
                     self.image_viewer = Some(image_view::Viewer::new());
@@ -982,6 +993,7 @@ impl eframe::App for App {
         }
         self.poll();
         self.poll_alerts(ctx);
+        self.poll_prs(ctx);
         let mut acts = Vec::new();
         if let Some(p) = ctx.input(|i| i.raw.dropped_files.first().and_then(|f| f.path.clone())) {
             acts.push(Act::OpenPath(p));
@@ -1009,7 +1021,7 @@ impl eframe::App for App {
         self.repo_tabs(ctx, &mut acts);
         if self.repo.is_some() && self.view == View::Docs {
             self.docs_view(ctx, &mut acts);
-        } else if self.repo.is_some() && self.view == View::PullRequests {
+        } else if self.repo.is_some() && self.view == View::PullRequests && self.prs.as_ref().is_some_and(|s| s.has_open()) {
             self.prs_view(ctx, &mut acts);
         } else {
             if self.repo.is_some() {

@@ -15,14 +15,14 @@ Claude Code CLI driven in headless mode.
 | `main.rs` | Window setup, icon, settings migration from the old "AI Git" name |
 | `app/mod.rs` | `App` state, the `Act` enum, applying actions, repo open/refresh, profile switching, the frame loop |
 | `app/theme.rs` | Design tokens (colors, sizes), fonts per OS, egui style |
-| `app/sidebar.rs` | Profile switcher, branch/remote/worktree/tag/stash lists, repo tabs and History/Docs switch |
+| `app/sidebar.rs` | Profile switcher, branch/remote/worktree/pull request/tag/stash lists, repo tabs and History/Docs switch |
 | `app/toolbar.rs` | Toolbar and status toast |
 | `app/graph_view.rs` | Commit graph rows, lanes and ref badges |
 | `app/detail.rs` | Bottom panel: commit view, working copy (stage/commit) and the diff viewer |
 | `app/chat.rs` | Claude chat panel |
 | `app/dialogs.rs` | Profiles dialog (identity, Claude Code, integrations) and Clone dialog |
 | `app/docs_view.rs` | Docs view: list, pan/zoom graph, Markdown reader |
-| `app/prs_view.rs` | Pull requests: lists (yours, review requested) and one PR in detail: checks, description, files, review |
+| `app/prs_view.rs` | Pull requests: sidebar section (review requested, yours) and one PR in detail: checks, description, files, review |
 | `app/alerts.rs` | Background check for review requests and approvals; system notifications |
 | `app/create_repo.rs` | Create repository dialog |
 | `app/release.rs` | Create release dialog |

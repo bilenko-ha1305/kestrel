@@ -110,8 +110,9 @@ impl App {
                     });
                 });
                 let body = self.commit_body.lines().skip(1).collect::<Vec<_>>().join("\n");
-                if !body.trim().is_empty() {
-                    ui.label(RichText::new(body.trim()).color(pal().muted).size(12.5));
+                let body = body.trim();
+                if !body.is_empty() && self.body_open {
+                    ui.label(RichText::new(body).color(pal().muted).size(12.5));
                 }
                 ui.add_space(2.0);
                 ui.horizontal(|ui| {
@@ -124,6 +125,15 @@ impl App {
                     let parents: Vec<&str> = c.parents.iter().map(|p| &p[..7.min(p.len())]).collect();
                     if !parents.is_empty() {
                         ui.label(RichText::new(format!("Parents: {}", parents.join(", "))).monospace().size(12.0).color(pal().muted));
+                    }
+                    // The description is collapsed by default to leave room for the files and diff.
+                    if !body.is_empty() {
+                        ui.add_space(8.0);
+                        let (caret, label) = if self.body_open { (icon::CARET_UP, "Hide description") } else { (icon::CARET_DOWN, "Show description") };
+                        let b = egui::Button::new(RichText::new(format!("{caret} {label}")).size(12.0).color(pal().accent)).frame(false);
+                        if ui.add(b).clicked() {
+                            acts.push(Act::ToggleCommitBody);
+                        }
                     }
                 });
             });
