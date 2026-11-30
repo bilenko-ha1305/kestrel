@@ -40,7 +40,9 @@ The Rust version is pinned in `rust-toolchain.toml`. On Linux, install the packa
 | [Architecture](docs/architecture.md) | Modules, the UI action pattern, git and credentials, Claude Code integration |
 | [Development](docs/development.md) | Setup, commands, conventions, checking UI changes, icons |
 | [Releasing](docs/releasing.md) | CI, publishing a release, what gets built |
+| [Contributing](CONTRIBUTING.md) | Reporting bugs, proposing changes, what a pull request needs |
 | [Code of conduct](CODE_OF_CONDUCT.md) | How we treat each other, and how to report a problem |
+| [Security](SECURITY.md) | Reporting a vulnerability privately, what's in scope |
 
 ## Working on Kestrel with Claude Code
 
@@ -59,3 +61,12 @@ The project also enables the [ponytail](https://github.com/DietrichGebert/ponyta
 (`.claude/settings.json`; Claude Code offers to install it when you open the repo). It keeps changes
 minimal and adds `ponytail-review` (review a change), `ponytail-audit` (audit the repo) and
 `ponytail-debt` (list deferred shortcuts).
+
+## License
+
+Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or [MIT license](LICENSE-MIT)
+at your option.
+
+Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in
+Kestrel by you, as defined in the Apache-2.0 license, shall be dual licensed as above, without any
+additional terms or conditions.

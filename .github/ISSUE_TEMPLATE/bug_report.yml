@@ -1,0 +1,56 @@
+name: Bug report
+description: Something in Kestrel doesn't work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Security problem? Don't file it here: see [SECURITY.md](https://github.com/bilenko-ha1305/kestrel/blob/master/SECURITY.md).
+        Never paste access tokens, passwords or private repository contents.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open a repository with …
+        2. Click …
+        3. See …
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Kestrel version
+      description: From the release you downloaded, or the commit you built.
+      placeholder: v0.1.0
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options: [macOS, Windows, Linux]
+    validations:
+      required: true
+  - type: input
+    id: os-version
+    attributes:
+      label: OS version
+      placeholder: macOS 15.2 / Windows 11 / Ubuntu 24.04
+  - type: input
+    id: tools
+    attributes:
+      label: git and Claude Code versions
+      description: Output of `git --version` and, for chat problems, `claude --version`.
+  - type: textarea
+    id: extra
+    attributes:
+      label: Screenshots or logs
+      description: Screenshots help for anything visual. Remove anything private first.
