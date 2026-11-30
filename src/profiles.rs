@@ -88,6 +88,27 @@ pub struct Profile {
     pub accounts: BTreeMap<Provider, Account>,
     #[serde(default)]
     pub claude: ClaudeSettings,
+    #[serde(default)]
+    pub cleanup: BranchCleanup,
+}
+
+/// Delete local branches with no new commits for `days` (merged ones only).
+#[derive(Clone, Serialize, Deserialize)]
+pub struct BranchCleanup {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default = "default_days")]
+    pub days: u32,
+}
+
+fn default_days() -> u32 {
+    90
+}
+
+impl Default for BranchCleanup {
+    fn default() -> Self {
+        BranchCleanup { enabled: false, days: default_days() }
+    }
 }
 
 /// How Claude Code runs for a profile.
@@ -141,6 +162,7 @@ impl Profile {
             active_repo: None,
             accounts: BTreeMap::new(),
             claude: ClaudeSettings::default(),
+            cleanup: BranchCleanup::default(),
         }
     }
 

@@ -87,6 +87,11 @@ profile switcher. Each profile has:
 
 Tokens never reach Claude: it only gets the profile's commit identity and config folder.
 
+**Branch cleanup** (off by default) deletes local branches with no commits for a set number of days
+(90 by default) each time a repository opens; **Clean up now** runs it once. Only merged branches are
+deleted (`git branch -d`). The current branch, branches checked out in worktrees, and `main`,
+`master`, `develop`, `dev` and `trunk` are always kept. A toast lists what was deleted.
+
 **Export…** (bottom of the profile) saves it as a `.kestrel-profile.json` file; **Import profile…** (under
 the profile list) adds it as a new profile. The file has the name, commit identity, repositories and
 Claude Code settings. Integrations are not included, because their tokens stay in this machine's

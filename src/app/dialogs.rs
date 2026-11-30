@@ -182,6 +182,29 @@ impl App {
         ui.add_space(12.0);
         self.claude_card(ui, i, d);
         ui.add_space(12.0);
+        list_title(ui, "BRANCH CLEANUP");
+        let is_active_profile = is_active && self.repo.is_some();
+        egui::Frame::new().stroke(Stroke::new(1.0_f32, BORDER)).corner_radius(8).inner_margin(10).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            let c = &mut self.store.profiles[i].cleanup;
+            ui.horizontal(|ui| {
+                ui.checkbox(&mut c.enabled, "Delete local branches with no commits for");
+                ui.add_enabled(c.enabled, egui::DragValue::new(&mut c.days).range(1..=3650).speed(1.0));
+                ui.label(if c.days == 1 { "day" } else { "days" });
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    let b = ui.add_enabled(is_active_profile, egui::Button::new(RichText::new("Clean up now").size(12.0)).corner_radius(6));
+                    if b.on_hover_text("Runs once on the open repository with this number of days").clicked() {
+                        acts.push(Act::CleanupBranches);
+                    }
+                });
+            });
+            ui.label(
+                RichText::new("Runs when a repository opens. Only merged branches are deleted; main, master, develop, dev, trunk, the current branch and branches in worktrees are always kept.")
+                    .size(11.5)
+                    .color(FAINT),
+            );
+        });
+        ui.add_space(12.0);
         list_title(ui, "INTEGRATIONS");
         for prov in Provider::ALL {
             self.integration_card(ui, i, prov, d);

@@ -156,6 +156,8 @@ enum Act {
     OpenFile(PathBuf),
     /// Open the before/after viewer for the selected image.
     OpenImage,
+    /// Delete stale merged branches now (from settings).
+    CleanupBranches,
 }
 
 fn git_act(args: &[&str]) -> Act {
@@ -455,6 +457,7 @@ impl App {
                 }
                 p.active_repo = Some(s);
                 self.refresh();
+                self.cleanup_branches(false);
                 if self.changes_count() > 0 {
                     self.select_working();
                 } else if !self.commits.is_empty() {
@@ -462,6 +465,27 @@ impl App {
                 }
             }
             Err(_) => self.err(format!("{} is not a git repository", path.display())),
+        }
+    }
+
+    /// Deletes local branches idle for the profile's number of days, if cleanup is on (or `manual`).
+    /// `git branch -d` refuses unmerged branches, so no commits are lost.
+    fn cleanup_branches(&mut self, manual: bool) {
+        let c = self.profile().cleanup.clone();
+        let Some(repo) = self.repo.clone() else { return };
+        if !c.enabled && !manual {
+            return;
+        }
+        let keep: Vec<&str> = self.worktrees.iter().filter_map(|w| w.branch.as_deref()).collect();
+        let stale = git::stale_branches(&repo, c.days, &keep);
+        let (deleted, kept): (Vec<String>, Vec<String>) = stale.into_iter().partition(|b| git::run(&repo, &["branch", "-d", b]).is_ok());
+        let kept_note = if kept.is_empty() { String::new() } else { format!(" ({} not merged, kept)", kept.len()) };
+        if !deleted.is_empty() {
+            self.refresh();
+            let s = if deleted.len() == 1 { "" } else { "es" };
+            self.ok(format!("Deleted {} stale branch{s}: {}{kept_note}", deleted.len(), deleted.join(", ")));
+        } else if manual {
+            self.ok(format!("No merged branches older than {} days{kept_note}", c.days));
         }
     }
 
@@ -880,6 +904,7 @@ impl App {
                 self.chat_open = true;
                 ctx.memory_mut(|m| m.request_focus(Id::new("chat_input")));
             }
+            Act::CleanupBranches => self.cleanup_branches(true),
             Act::OpenImage => {
                 if self.image_preview.is_some() {
                     self.image_viewer = Some(image_view::Viewer::new());

@@ -158,6 +158,28 @@ pub fn branches(repo: &Path) -> Result<Vec<Branch>, String> {
         .collect())
 }
 
+/// Never cleaned up automatically.
+const LONG_LIVED: [&str; 5] = ["main", "master", "develop", "dev", "trunk"];
+
+/// Local branches whose last commit is older than `days`; skips the current branch, long-lived
+/// names and `keep` (e.g. branches checked out in worktrees).
+pub fn stale_branches(repo: &Path, days: u32, keep: &[&str]) -> Vec<String> {
+    let out = run(repo, &["for-each-ref", "--format=%(HEAD)%1f%(refname:short)%1f%(committerdate:unix)", "refs/heads"]).unwrap_or_default();
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+    stale(&out, now, days, keep)
+}
+
+fn stale(refs: &str, now: i64, days: u32, keep: &[&str]) -> Vec<String> {
+    let cutoff = now - i64::from(days) * 86_400;
+    refs.lines()
+        .filter_map(|l| {
+            let f: Vec<&str> = l.split('\x1f').collect();
+            let (head, name, when) = (f.first()? == &"*", *f.get(1)?, f.get(2)?.parse::<i64>().ok()?);
+            (!head && when < cutoff && !LONG_LIVED.contains(&name) && !keep.contains(&name)).then(|| name.to_string())
+        })
+        .collect()
+}
+
 /// Tags, newest first.
 pub fn tags(repo: &Path) -> Vec<String> {
     run(repo, &["for-each-ref", "--sort=-creatordate", "--format=%(refname:short)", "refs/tags"])
@@ -384,6 +406,26 @@ mod tests {
             .map(|w| (Path::new(&w.path).file_name().unwrap().to_str().unwrap(), w.branch.as_deref(), w.main))
             .collect();
         assert_eq!(got, [("main", Some("main"), true), ("detached", None, false), ("linked", Some("feature/x"), false)]);
+    }
+
+    #[test]
+    fn stale_skips_recent_current_long_lived_and_kept_branches() {
+        let day = 86_400;
+        let now = 1_000 * day;
+        let refs = [
+            (" ", "old", now - 100 * day),
+            (" ", "fresh", now - 10 * day),
+            ("*", "current-old", now - 100 * day),
+            (" ", "main", now - 500 * day),
+            (" ", "in-worktree", now - 100 * day),
+            (" ", "feature/old", now - 31 * day),
+        ]
+        .iter()
+        .map(|(h, n, t)| format!("{h}\x1f{n}\x1f{t}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+        assert_eq!(stale(&refs, now, 30, &["in-worktree"]), ["old", "feature/old"]);
+        assert!(stale(&refs, now, 365, &[]).is_empty());
     }
 
     #[test]
