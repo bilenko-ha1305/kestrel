@@ -105,6 +105,9 @@ struct ProfilesDlg {
     auth_rx: Option<(String, mpsc::Receiver<AuthResult>)>,
     /// Active profile's Claude folder when the dialog opened.
     active_dir: Option<String>,
+    /// AI provider key being typed, and whether each profile has one saved (cached keychain reads).
+    ai_key: String,
+    ai_key_saved: BTreeMap<String, bool>,
 }
 
 struct CloneDlg {
@@ -906,11 +909,11 @@ impl App {
             Act::NewProfile => {
                 self.store.profiles.push(Profile::new("New profile"));
                 let sel = self.store.profiles.len() - 1;
-                self.dialog = Some(Dialog::Profiles(ProfilesDlg { sel, drafts: BTreeMap::new(), verifying: None, confirm_delete: false, auth: None, auth_rx: None, active_dir: self.profile().claude.config_path() }));
+                self.dialog = Some(Dialog::Profiles(ProfilesDlg { sel, drafts: BTreeMap::new(), verifying: None, confirm_delete: false, auth: None, auth_rx: None, active_dir: self.profile().claude.config_path(), ai_key: String::new(), ai_key_saved: BTreeMap::new() }));
             }
             Act::ManageProfiles => {
                 let sel = self.active_idx();
-                self.dialog = Some(Dialog::Profiles(ProfilesDlg { sel, drafts: BTreeMap::new(), verifying: None, confirm_delete: false, auth: None, auth_rx: None, active_dir: self.profile().claude.config_path() }));
+                self.dialog = Some(Dialog::Profiles(ProfilesDlg { sel, drafts: BTreeMap::new(), verifying: None, confirm_delete: false, auth: None, auth_rx: None, active_dir: self.profile().claude.config_path(), ai_key: String::new(), ai_key_saved: BTreeMap::new() }));
             }
             Act::Git(args) => {
                 self.run_git(&args);

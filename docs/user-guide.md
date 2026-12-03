@@ -144,12 +144,24 @@ profile switcher. Each profile has:
 - **Claude Code settings:** a config folder (`CLAUDE_CONFIG_DIR`) with its own sign-in, settings, MCP
   servers and chat history, plus a default model and permission mode. **Sign in…** opens a terminal
   for `claude auth login`. Leave the folder empty to use your normal Claude Code setup.
+- **AI provider** for the chat and the Claude buttons. Claude Code is always the agent; this picks
+  where it sends requests:
+  - **Claude account** (default): whoever is signed in to Claude Code.
+  - **Anthropic API key**: billed per use on your Anthropic Console account.
+  - **OpenRouter**: any OpenRouter model, e.g. `openai/gpt-5` or `anthropic/claude-sonnet-4.5`. Every
+    model choice in the chat (Opus, Sonnet, Haiku) uses this model. Models without tool use can't
+    edit files.
+  - **Custom endpoint**: any Anthropic-compatible API (base URL, model, key). For an OpenAI / ChatGPT
+    key, run a proxy such as [LiteLLM](https://docs.litellm.ai/) and point this at it.
+
+  The key is stored in the OS credential store and passed to Claude Code as an environment variable.
 - **GitHub, GitLab and Bitbucket accounts.** Kestrel checks the token, stores it in the OS credential store
   (Keychain, Windows Credential Manager, or Secret Service on Linux) and uses it for HTTPS fetch, pull,
   push and clone on that host only. **Clone repository…** lists the account's repositories.
   Self-hosted GitHub Enterprise and GitLab work by changing the host.
 
-Tokens never reach Claude: it only gets the profile's commit identity and config folder.
+Git host tokens never reach Claude: it only gets the profile's commit identity, config folder and the
+AI provider's key.
 
 **Branch cleanup** (off by default) deletes local branches with no commits for a set number of days
 (90 by default) each time a repository opens; **Clean up now** runs it once. Only merged branches are

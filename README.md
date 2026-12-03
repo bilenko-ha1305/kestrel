@@ -47,6 +47,8 @@ explain commits and write commit messages without leaving the history.
 - A **chat panel** that runs Claude Code in the open repository.
 - One click to **explain a commit**, **review your changes** or **write the commit message**.
 - Choose the model and permission mode per profile.
+- **Bring your own provider:** an Anthropic API key, [OpenRouter](https://openrouter.ai) (GPT, Gemini,
+  Claude and more), or any Anthropic-compatible endpoint.
 
 ### Pull requests and releases
 

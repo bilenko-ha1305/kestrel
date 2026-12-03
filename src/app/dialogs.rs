@@ -236,6 +236,7 @@ impl App {
                     for prov in Provider::ALL {
                         profiles::delete_token(&p.id, prov);
                     }
+                    let _ = profiles::set_ai_key(&p.id, "");
                     d.sel = 0;
                     d.drafts.clear();
                     d.confirm_delete = false;
@@ -296,7 +297,12 @@ impl App {
             ui.horizontal(|ui| {
                 ui.label(RichText::new(icon::SPARKLE).size(17.0).color(pal().text));
                 ui.label(bold("Claude Code").size(13.5).color(pal().text));
+                let backend = &self.store.profiles[i].claude.backend;
                 match d.auth.as_ref().filter(|_| fresh) {
+                    _ if !backend.is_empty() => {
+                        let label = profiles::AI_BACKENDS.iter().find(|(id, _)| id == backend).map_or("", |(_, l)| l);
+                        ui.label(RichText::new(format!("Using {label}")).size(12.5).color(pal().muted));
+                    }
                     None => {
                         ui.spinner();
                     }
@@ -348,6 +354,64 @@ impl App {
                 (c.model, c.mode) = (model.into(), mode.into());
             });
             ui.label(RichText::new("Own folder = own account, settings, MCP servers and chat history. Use e.g. ~/.claude-work.").size(11.5).color(pal().faint));
+        });
+        ui.add_space(8.0);
+        self.ai_provider_card(ui, i, d);
+    }
+
+    /// Where Claude Code sends its requests: its own sign-in, an Anthropic API key, OpenRouter or
+    /// any Anthropic-compatible endpoint (e.g. a LiteLLM proxy in front of OpenAI).
+    fn ai_provider_card(&mut self, ui: &mut egui::Ui, i: usize, d: &mut ProfilesDlg) {
+        let pid = self.store.profiles[i].id.clone();
+        let saved = *d.ai_key_saved.entry(pid.clone()).or_insert_with(|| profiles::ai_key(&pid).is_some());
+        egui::Frame::new().stroke(Stroke::new(1.0_f32, pal().border)).corner_radius(8).inner_margin(10).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            let c = &mut self.store.profiles[i].claude;
+            ui.horizontal(|ui| {
+                ui.label(bold("AI provider").size(13.5).color(pal().text));
+                let mut b = pick(&profiles::AI_BACKENDS, &c.backend);
+                combo(ui, "ai_backend", &mut b, &profiles::AI_BACKENDS);
+                c.backend = b.into();
+            });
+            if c.backend.is_empty() {
+                ui.label(RichText::new("Uses the Claude account signed in above. Pick another provider to use an API key or other models.").size(11.5).color(pal().faint));
+                return;
+            }
+            ui.add_space(4.0);
+            if c.backend == "custom" {
+                field_label(ui, "Base URL (Anthropic-compatible)");
+                ui.add(field(&mut c.base_url).hint_text("http://localhost:4000").desired_width(f32::INFINITY));
+            }
+            if c.backend != "anthropic" {
+                field_label(ui, "Model");
+                let hint = if c.backend == "openrouter" { "openai/gpt-5, anthropic/claude-sonnet-4.5, …" } else { "Model id the endpoint expects" };
+                ui.add(field(&mut c.backend_model).hint_text(hint).desired_width(f32::INFINITY));
+            }
+            field_label(ui, "API key");
+            ui.horizontal(|ui| {
+                let w = (ui.available_width() - 140.0).max(80.0);
+                let hint = if saved { "Saved in the credential store" } else { "Paste the key" };
+                ui.add(field(&mut d.ai_key).password(true).hint_text(hint).desired_width(w));
+                if ui.add_enabled(!d.ai_key.trim().is_empty(), egui::Button::new("Save").corner_radius(6)).clicked() {
+                    match profiles::set_ai_key(&pid, d.ai_key.trim()) {
+                        Ok(()) => {
+                            d.ai_key.clear();
+                            d.ai_key_saved.insert(pid.clone(), true);
+                        }
+                        Err(e) => self.err(e),
+                    }
+                }
+                if saved && ui.add(egui::Button::new(RichText::new("Remove").color(pal().red)).frame(false)).clicked() {
+                    let _ = profiles::set_ai_key(&pid, "");
+                    d.ai_key_saved.insert(pid.clone(), false);
+                }
+            });
+            let note = match self.store.profiles[i].claude.backend.as_str() {
+                "openrouter" => "Claude Code runs on any OpenRouter model, including OpenAI GPT models (e.g. openai/gpt-5). Models without tool use can't edit files.",
+                "custom" => "For OpenAI / ChatGPT keys, run an Anthropic-compatible proxy such as LiteLLM and point this at it.",
+                _ => "Billed per use on your Anthropic Console account instead of the signed-in plan.",
+            };
+            ui.label(RichText::new(note).size(11.5).color(pal().faint));
         });
     }
 

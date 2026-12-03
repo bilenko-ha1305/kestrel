@@ -128,7 +128,20 @@ pub struct ClaudeSettings {
     pub model: String,
     #[serde(default = "default_mode")]
     pub mode: String,
+    /// Where Claude Code sends requests: "" = its own sign-in, or an id from `AI_BACKENDS`.
+    #[serde(default)]
+    pub backend: String,
+    /// Base URL for the "custom" backend (Anthropic-compatible API).
+    #[serde(default)]
+    pub base_url: String,
+    /// Model id for OpenRouter / custom backends, e.g. "openai/gpt-5".
+    #[serde(default)]
+    pub backend_model: String,
 }
+
+/// (id, label) of the places Claude Code can send requests. The key lives in the credential store.
+pub const AI_BACKENDS: [(&str, &str); 4] =
+    [("", "Claude account (sign in)"), ("anthropic", "Anthropic API key"), ("openrouter", "OpenRouter"), ("custom", "Custom endpoint")];
 
 fn default_mode() -> String {
     "acceptEdits".into()
@@ -136,7 +149,7 @@ fn default_mode() -> String {
 
 impl Default for ClaudeSettings {
     fn default() -> Self {
-        ClaudeSettings { config_dir: String::new(), model: String::new(), mode: default_mode() }
+        ClaudeSettings { config_dir: String::new(), model: String::new(), mode: default_mode(), backend: String::new(), base_url: String::new(), backend_model: String::new() }
     }
 }
 
@@ -212,11 +225,39 @@ impl Profile {
         env
     }
 
-    /// Environment for Claude Code: commit identity and config folder, never tokens.
+    /// Environment for Claude Code: commit identity, config folder and the AI provider's key
+    /// (read from the credential store only when a provider is set). Never git tokens.
     pub fn claude_env(&self) -> Vec<(String, String)> {
+        let key = if self.claude.backend.is_empty() { None } else { ai_key(&self.id) };
+        self.claude_env_with(key)
+    }
+
+    fn claude_env_with(&self, key: Option<String>) -> Vec<(String, String)> {
         let mut env = self.identity_env();
         if let Some(dir) = self.claude.config_path() {
             env.push(("CLAUDE_CONFIG_DIR".into(), dir));
+        }
+        let c = &self.claude;
+        let key = key.unwrap_or_default();
+        let url = match c.backend.as_str() {
+            "anthropic" => {
+                env.push(("ANTHROPIC_API_KEY".into(), key));
+                return env;
+            }
+            "openrouter" => "https://openrouter.ai/api".to_string(),
+            "custom" => c.base_url.trim().trim_end_matches('/').to_string(),
+            _ => return env,
+        };
+        // Anthropic-compatible endpoint: bearer token, and no API key so it isn't sent instead.
+        env.push(("ANTHROPIC_BASE_URL".into(), url));
+        env.push(("ANTHROPIC_AUTH_TOKEN".into(), key));
+        env.push(("ANTHROPIC_API_KEY".into(), String::new()));
+        let model = c.backend_model.trim();
+        if !model.is_empty() {
+            // Every alias (opus / sonnet / haiku / default) maps to the chosen model.
+            for var in ["ANTHROPIC_MODEL", "ANTHROPIC_DEFAULT_OPUS_MODEL", "ANTHROPIC_DEFAULT_SONNET_MODEL", "ANTHROPIC_DEFAULT_HAIKU_MODEL", "ANTHROPIC_SMALL_FAST_MODEL"] {
+                env.push((var.into(), model.into()));
+            }
         }
         env
     }
@@ -278,6 +319,25 @@ pub fn set_token(profile_id: &str, p: Provider, token: &str) -> Result<(), Strin
     entry(profile_id, p)?.set_password(token).map_err(|e| format!("Keychain: {e}"))
 }
 
+fn ai_entry(profile_id: &str) -> Result<keyring::Entry, String> {
+    keyring::Entry::new(KEYCHAIN_SERVICE, &format!("{profile_id}/ai")).map_err(|e| e.to_string())
+}
+
+/// API key for the profile's AI provider (OpenRouter, Anthropic, custom).
+pub fn ai_key(profile_id: &str) -> Option<String> {
+    ai_entry(profile_id).ok()?.get_password().ok().filter(|k| !k.is_empty())
+}
+
+/// Saves the key; an empty one deletes it.
+pub fn set_ai_key(profile_id: &str, key: &str) -> Result<(), String> {
+    let e = ai_entry(profile_id)?;
+    if key.is_empty() {
+        let _ = e.delete_credential();
+        return Ok(());
+    }
+    e.set_password(key).map_err(|e| format!("Keychain: {e}"))
+}
+
 pub fn delete_token(profile_id: &str, p: Provider) {
     if let Ok(e) = entry(profile_id, p) {
         let _ = e.delete_credential();
@@ -288,6 +348,25 @@ pub fn delete_token(profile_id: &str, p: Provider) {
 mod tests {
     use super::*;
     use std::process::Command;
+
+    #[test]
+    fn ai_backends_set_claude_code_env() {
+        let get = |env: &[(String, String)], k: &str| env.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone());
+        let mut p = Profile::new("x");
+        assert!(get(&p.claude_env_with(Some("k".into())), "ANTHROPIC_API_KEY").is_none(), "sign-in: no key");
+        p.claude.backend = "anthropic".into();
+        assert_eq!(get(&p.claude_env_with(Some("k".into())), "ANTHROPIC_API_KEY").as_deref(), Some("k"));
+        p.claude.backend = "openrouter".into();
+        p.claude.backend_model = "openai/gpt-5".into();
+        let env = p.claude_env_with(Some("or".into()));
+        assert_eq!(get(&env, "ANTHROPIC_BASE_URL").as_deref(), Some("https://openrouter.ai/api"));
+        assert_eq!(get(&env, "ANTHROPIC_AUTH_TOKEN").as_deref(), Some("or"));
+        assert_eq!(get(&env, "ANTHROPIC_API_KEY").as_deref(), Some(""));
+        assert_eq!(get(&env, "ANTHROPIC_DEFAULT_HAIKU_MODEL").as_deref(), Some("openai/gpt-5"));
+        p.claude.backend = "custom".into();
+        p.claude.base_url = "http://localhost:4000/".into();
+        assert_eq!(get(&p.claude_env_with(None), "ANTHROPIC_BASE_URL").as_deref(), Some("http://localhost:4000"));
+    }
 
     #[test]
     fn export_import_round_trip_without_accounts() {
