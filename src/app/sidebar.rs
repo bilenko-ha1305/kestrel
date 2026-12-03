@@ -72,6 +72,11 @@ impl App {
                 acts.push(git_act(&["worktree", "add", &dir, local_name]));
                 ui.close_menu();
             }
+            let hosted = self.prs.as_ref().is_some_and(|s| s.dest.is_some());
+            if !b.remote && hosted && ui.button("Create pull request…").clicked() {
+                acts.push(Act::NewPr(b.name.clone()));
+                ui.close_menu();
+            }
             if !b.remote && ui.button(if pinned { "Unpin" } else { "Pin" }).on_hover_text("Pinned branches are listed at the top and never deleted by branch cleanup").clicked() {
                 acts.push(Act::TogglePin(b.name.clone()));
                 ui.close_menu();
@@ -251,6 +256,7 @@ impl App {
                     }
 
                     self.prs_sidebar(ui, acts);
+                    self.issues_sidebar(ui, acts);
 
                     if !self.tags.is_empty() {
                         section_title(ui, "TAGS");

@@ -96,6 +96,9 @@ pub struct Profile {
     /// Pinned local branches per repository path: listed first, never auto-deleted.
     #[serde(default)]
     pub pinned: BTreeMap<String, Vec<String>>,
+    /// Branches linked to an issue by hand, per repository path: branch -> issue number.
+    #[serde(default)]
+    pub issue_links: BTreeMap<String, BTreeMap<String, u64>>,
 }
 
 /// Delete local branches with no new commits for `days` (merged ones only).
@@ -184,6 +187,7 @@ impl Profile {
             cleanup: BranchCleanup::default(),
             notified: None,
             pinned: BTreeMap::new(),
+            issue_links: BTreeMap::new(),
         }
     }
 

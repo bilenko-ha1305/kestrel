@@ -1,5 +1,6 @@
 //! Minimal GitHub / GitLab / Bitbucket REST calls: who am I, which repos can I clone, create a release,
-//! which pull requests are mine or wait for my review, a pull request's files and checks, reviews.
+//! which pull requests are mine or wait for my review, a pull request's files, checks and line comments,
+//! reviews, creating and merging pull requests, issues.
 
 use serde_json::Value;
 
@@ -47,7 +48,11 @@ fn request(c: &Creds, method: &str, path: &str, body: Option<Value>) -> Result<V
         None => req.call(),
     };
     match res {
-        Ok(resp) => resp.into_json::<Value>().map_err(|e| e.to_string()),
+        Ok(resp) => {
+            // DELETE and some PUTs answer 204 with no body.
+            let text = resp.into_string().map_err(|e| e.to_string())?;
+            if text.trim().is_empty() { Ok(Value::Null) } else { serde_json::from_str(&text).map_err(|e| e.to_string()) }
+        }
         Err(ureq::Error::Status(401, _)) | Err(ureq::Error::Status(403, _)) => {
             Err("The token was rejected. Check it and its permissions.".into())
         }
@@ -156,7 +161,7 @@ pub fn create_release(c: &Creds, project: &str, r: &NewRelease) -> Result<String
         }
         Provider::GitLab => {
             let body = serde_json::json!({ "tag_name": r.tag, "ref": r.target, "name": r.title, "description": r.notes });
-            let id = project.replace('/', "%2F");
+            let id = enc(project);
             let v = request(c, "POST", &format!("/projects/{id}/releases"), Some(body))?;
             Ok(s(&v["_links"]["self"]).unwrap_or_else(|| format!("https://{}/{project}/-/releases", c.host)))
         }
@@ -195,8 +200,7 @@ pub fn pull_requests(c: &Creds, login: &str, project: Option<&str>) -> Result<(V
                 let v = get(c, &format!("{base}/merge_requests?state=opened&per_page=50&order_by=updated_at&{q}"))?;
                 Ok(v.as_array().into_iter().flatten().map(gitlab_mr).collect())
             };
-            let user: String = login.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
-            Ok((list("scope=created_by_me")?, list(&format!("scope=all&reviewer_username={user}"))?))
+            Ok((list("scope=created_by_me")?, list(&format!("scope=all&reviewer_username={}", enc(login)))?))
         }
         Provider::Bitbucket => Err("Bitbucket pull requests aren't supported yet.".into()),
     }
@@ -219,6 +223,8 @@ pub struct Check {
 
 pub struct PrFile {
     pub path: String,
+    /// Path before a rename (same as `path` otherwise).
+    pub old_path: String,
     /// A(dded), D(eleted), R(enamed) or M(odified).
     pub status: char,
     /// Unified diff hunks; empty for binary files.
@@ -235,7 +241,51 @@ pub struct PrDetail {
     /// GitLab: the pipeline page.
     pub pipeline_url: Option<String>,
     pub files: Vec<PrFile>,
+    /// Base, start and head commits (GitLab needs all three to place a line comment; GitHub the head).
+    pub sha: [String; 3],
+    pub threads: Vec<Thread>,
 }
+
+/// A conversation on one line of a pull request's diff.
+pub struct Thread {
+    /// GitHub: id of the first comment; GitLab: discussion id.
+    pub id: String,
+    pub path: String,
+    /// Line in the new file, or (removed lines) in the old one; neither = the line is gone (outdated).
+    pub new_line: Option<u32>,
+    pub old_line: Option<u32>,
+    /// (author, text), oldest first.
+    pub comments: Vec<(String, String)>,
+}
+
+/// Where a new line comment goes: the file and the line's number on each side (a context line has both).
+pub struct LineRef {
+    pub path: String,
+    pub old_path: String,
+    pub old: Option<u32>,
+    pub new: Option<u32>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum MergeMethod {
+    Merge,
+    Squash,
+    Rebase,
+}
+
+pub struct NewPr {
+    pub title: String,
+    pub body: String,
+    pub head: String,
+    pub base: String,
+    pub draft: bool,
+    /// Usernames.
+    pub reviewers: Vec<String>,
+    pub labels: Vec<String>,
+}
+
+/// Issues have the same fields as pull requests (`draft` is always false).
+pub type Issue = PullRequest;
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Review {
@@ -277,6 +327,7 @@ pub fn pr_detail(c: &Creds, project: &str, number: u64) -> Result<PrDetail, Stri
                 .iter()
                 .map(|f| PrFile {
                     path: s(&f["filename"]),
+                    old_path: f["previous_filename"].as_str().map_or_else(|| s(&f["filename"]), String::from),
                     status: match f["status"].as_str() {
                         Some("added") => 'A',
                         Some("removed") => 'D',
@@ -297,10 +348,12 @@ pub fn pr_detail(c: &Creds, project: &str, number: u64) -> Result<PrDetail, Stri
                     .map(|r| Check { name: s(&r["context"]), state: github_check_state(&s(&r["state"]), ""), url: s(&r["target_url"]) }),
             );
             let state = if pr["merged"].as_bool() == Some(true) { "merged".into() } else { s(&pr["state"]) };
-            Ok(PrDetail { body: s(&pr["body"]), head: s(&pr["head"]["label"]), base: s(&pr["base"]["ref"]), state, checks, pipeline_url: None, files })
+            let threads = github_threads(&list(get(c, &format!("/repos/{project}/pulls/{number}/comments?per_page=100")).unwrap_or_default()));
+            let sha = [s(&pr["base"]["sha"]), s(&pr["base"]["sha"]), sha];
+            Ok(PrDetail { body: s(&pr["body"]), head: s(&pr["head"]["label"]), base: s(&pr["base"]["ref"]), state, checks, pipeline_url: None, files, sha, threads })
         }
         Provider::GitLab => {
-            let id = project.replace('/', "%2F");
+            let id = enc(project);
             let mr = get(c, &format!("/projects/{id}/merge_requests/{number}"))?;
             let changes = get(c, &format!("/projects/{id}/merge_requests/{number}/diffs?per_page=100"))
                 .or_else(|_| get(c, &format!("/projects/{id}/merge_requests/{number}/changes")).map(|v| v["changes"].clone()))?;
@@ -308,6 +361,7 @@ pub fn pr_detail(c: &Creds, project: &str, number: u64) -> Result<PrDetail, Stri
                 .iter()
                 .map(|f| PrFile {
                     path: s(&f["new_path"]),
+                    old_path: s(&f["old_path"]),
                     status: if f["new_file"] == true {
                         'A'
                     } else if f["deleted_file"] == true {
@@ -341,6 +395,8 @@ pub fn pr_detail(c: &Creds, project: &str, number: u64) -> Result<PrDetail, Stri
                 checks,
                 pipeline_url: pipeline["web_url"].as_str().map(String::from),
                 files,
+                sha: ["base_sha", "start_sha", "head_sha"].map(|k| s(&mr["diff_refs"][k])),
+                threads: gitlab_threads(&list(get(c, &format!("/projects/{id}/merge_requests/{number}/discussions?per_page=100")).unwrap_or_default())),
             })
         }
         Provider::Bitbucket => Err("Bitbucket pull requests aren't supported yet.".into()),
@@ -359,7 +415,7 @@ pub fn submit_review(c: &Creds, project: &str, number: u64, kind: Review, body: 
             request(c, "POST", &format!("/repos/{project}/pulls/{number}/reviews"), Some(serde_json::json!({ "event": event, "body": body }))).map(|_| ())
         }
         Provider::GitLab => {
-            let id = project.replace('/', "%2F");
+            let id = enc(project);
             if kind == Review::RequestChanges {
                 return Err("GitLab has no \"request changes\"; leave a comment instead.".into());
             }
@@ -373,6 +429,176 @@ pub fn submit_review(c: &Creds, project: &str, number: u64, kind: Review, body: 
         }
         Provider::Bitbucket => Err("Bitbucket pull requests aren't supported yet.".into()),
     }
+}
+
+/// Starts a thread on one line of the diff.
+pub fn comment_line(c: &Creds, project: &str, number: u64, sha: &[String; 3], l: &LineRef, body: &str) -> Result<(), String> {
+    match c.provider {
+        Provider::GitHub => {
+            let (line, side) = match (l.new, l.old) {
+                (Some(n), _) => (n, "RIGHT"),
+                (None, Some(o)) => (o, "LEFT"),
+                _ => return Err("This line can't take a comment".into()),
+            };
+            let body = serde_json::json!({ "body": body, "commit_id": sha[2], "path": l.path, "line": line, "side": side });
+            request(c, "POST", &format!("/repos/{project}/pulls/{number}/comments"), Some(body)).map(|_| ())
+        }
+        Provider::GitLab => {
+            let mut pos = serde_json::json!({
+                "position_type": "text", "base_sha": sha[0], "start_sha": sha[1], "head_sha": sha[2],
+                "new_path": l.path, "old_path": l.old_path,
+            });
+            if let Some(n) = l.new {
+                pos["new_line"] = n.into();
+            }
+            if let Some(o) = l.old {
+                pos["old_line"] = o.into();
+            }
+            let id = enc(project);
+            request(c, "POST", &format!("/projects/{id}/merge_requests/{number}/discussions"), Some(serde_json::json!({ "body": body, "position": pos }))).map(|_| ())
+        }
+        Provider::Bitbucket => Err("Bitbucket pull requests aren't supported yet.".into()),
+    }
+}
+
+/// Answers in an existing line thread.
+pub fn reply(c: &Creds, project: &str, number: u64, thread: &str, body: &str) -> Result<(), String> {
+    let body = Some(serde_json::json!({ "body": body }));
+    match c.provider {
+        Provider::GitHub => request(c, "POST", &format!("/repos/{project}/pulls/{number}/comments/{thread}/replies"), body).map(|_| ()),
+        Provider::GitLab => request(c, "POST", &format!("/projects/{}/merge_requests/{number}/discussions/{thread}/notes", enc(project)), body).map(|_| ()),
+        Provider::Bitbucket => Err("Bitbucket pull requests aren't supported yet.".into()),
+    }
+}
+
+/// Opens a pull request; returns its web page and, if reviewers or labels couldn't be added, why.
+pub fn create_pr(c: &Creds, project: &str, p: &NewPr) -> Result<(String, Option<String>), String> {
+    let mut warn = vec![];
+    let url = match c.provider {
+        Provider::GitHub => {
+            let body = serde_json::json!({ "title": p.title, "body": p.body, "head": p.head, "base": p.base, "draft": p.draft });
+            let v = request(c, "POST", &format!("/repos/{project}/pulls"), Some(body))?;
+            let n = v["number"].as_u64().unwrap_or(0);
+            if !p.reviewers.is_empty() {
+                if let Err(e) = request(c, "POST", &format!("/repos/{project}/pulls/{n}/requested_reviewers"), Some(serde_json::json!({ "reviewers": p.reviewers }))) {
+                    warn.push(format!("reviewers not added ({e})"));
+                }
+            }
+            if !p.labels.is_empty() {
+                if let Err(e) = request(c, "POST", &format!("/repos/{project}/issues/{n}/labels"), Some(serde_json::json!({ "labels": p.labels }))) {
+                    warn.push(format!("labels not added ({e})"));
+                }
+            }
+            v["html_url"].as_str().unwrap_or_default().to_string()
+        }
+        Provider::GitLab => {
+            let mut ids = vec![];
+            for r in &p.reviewers {
+                match get(c, &format!("/users?username={}", enc(r))).ok().and_then(|v| v[0]["id"].as_u64()) {
+                    Some(id) => ids.push(id),
+                    None => warn.push(format!("no GitLab user {r}")),
+                }
+            }
+            let title = if p.draft { format!("Draft: {}", p.title) } else { p.title.clone() };
+            let body = serde_json::json!({
+                "source_branch": p.head, "target_branch": p.base, "title": title, "description": p.body,
+                "labels": p.labels.join(","), "reviewer_ids": ids,
+            });
+            let v = request(c, "POST", &format!("/projects/{}/merge_requests", enc(project)), Some(body))?;
+            v["web_url"].as_str().unwrap_or_default().to_string()
+        }
+        Provider::Bitbucket => return Err("Bitbucket pull requests aren't supported yet.".into()),
+    };
+    Ok((url, (!warn.is_empty()).then(|| warn.join("; "))))
+}
+
+/// Merges, then deletes the source branch on the host if asked (GitHub: not when it is in a fork).
+pub fn merge_pr(c: &Creds, project: &str, number: u64, method: MergeMethod, delete_branch: bool) -> Result<(), String> {
+    match c.provider {
+        Provider::GitHub => {
+            let m = match method {
+                MergeMethod::Merge => "merge",
+                MergeMethod::Squash => "squash",
+                MergeMethod::Rebase => "rebase",
+            };
+            request(c, "PUT", &format!("/repos/{project}/pulls/{number}/merge"), Some(serde_json::json!({ "merge_method": m })))?;
+            if delete_branch {
+                let pr = get(c, &format!("/repos/{project}/pulls/{number}"))?;
+                let same_repo = pr["head"]["repo"]["full_name"].as_str().is_some_and(|r| r.eq_ignore_ascii_case(project));
+                if let Some(branch) = pr["head"]["ref"].as_str().filter(|_| same_repo) {
+                    let path: Vec<String> = branch.split('/').map(enc).collect();
+                    request(c, "DELETE", &format!("/repos/{project}/git/refs/heads/{}", path.join("/")), None)
+                        .map_err(|e| format!("Merged, but the branch wasn't deleted: {e}"))?;
+                }
+            }
+            Ok(())
+        }
+        Provider::GitLab => {
+            if method == MergeMethod::Rebase {
+                return Err("GitLab merges with the project's merge method; choose Merge or Squash.".into());
+            }
+            let body = serde_json::json!({ "squash": method == MergeMethod::Squash, "should_remove_source_branch": delete_branch });
+            request(c, "PUT", &format!("/projects/{}/merge_requests/{number}/merge", enc(project)), Some(body)).map(|_| ())
+        }
+        Provider::Bitbucket => Err("Bitbucket pull requests aren't supported yet.".into()),
+    }
+}
+
+/// Open issues of the repository (first 50, most recently updated first).
+pub fn issues(c: &Creds, project: &str) -> Result<Vec<Issue>, String> {
+    match c.provider {
+        // GitHub lists pull requests as issues too; drop them.
+        Provider::GitHub => Ok(get(c, &format!("/repos/{project}/issues?state=open&sort=updated&per_page=50"))?
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|v| v["pull_request"].is_null())
+            .map(github_pr)
+            .collect()),
+        Provider::GitLab => Ok(get(c, &format!("/projects/{}/issues?state=opened&order_by=updated_at&per_page=50", enc(project)))?
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(gitlab_mr)
+            .collect()),
+        Provider::Bitbucket => Err("Bitbucket issues aren't supported yet.".into()),
+    }
+}
+
+pub fn create_issue(c: &Creds, project: &str, title: &str, body: &str) -> Result<Issue, String> {
+    match c.provider {
+        Provider::GitHub => request(c, "POST", &format!("/repos/{project}/issues"), Some(serde_json::json!({ "title": title, "body": body }))).map(|v| github_pr(&v)),
+        Provider::GitLab => {
+            request(c, "POST", &format!("/projects/{}/issues", enc(project)), Some(serde_json::json!({ "title": title, "description": body }))).map(|v| gitlab_mr(&v))
+        }
+        Provider::Bitbucket => Err("Bitbucket issues aren't supported yet.".into()),
+    }
+}
+
+/// Branch name for starting work on an issue: "fix/123-short-title".
+pub fn issue_branch(number: u64, title: &str) -> String {
+    let mut slug = String::new();
+    for ch in title.to_lowercase().chars() {
+        if slug.len() >= 40 {
+            break;
+        }
+        if ch.is_ascii_alphanumeric() {
+            slug.push(ch);
+        } else if !slug.is_empty() && !slug.ends_with('-') {
+            slug.push('-');
+        }
+    }
+    let slug = slug.trim_end_matches('-');
+    if slug.is_empty() { format!("fix/{number}") } else { format!("fix/{number}-{slug}") }
+}
+
+/// Issue number a branch is named after: "fix/123-title", "123-title", "feature/123".
+// shortcut: "release/2024" reads as issue 2024; callers only trust numbers of issues that exist.
+pub fn branch_issue(branch: &str) -> Option<u64> {
+    let last = branch.rsplit('/').next()?;
+    let digits = last.len() - last.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+    let rest = &last[digits..];
+    (digits > 0 && (rest.starts_with('-') || (rest.is_empty() && branch.contains('/')))).then(|| last[..digits].parse().ok())?
 }
 
 /// Your open pull requests that have at least one approval.
@@ -428,6 +654,55 @@ pub fn license_text(spdx: &str) -> Result<String, String> {
     v["body"].as_str().map(String::from).ok_or_else(|| format!("No text for the {spdx} license"))
 }
 
+/// Percent-encodes a path segment or query value ("group/project" -> "group%2Fproject").
+fn enc(s: &str) -> String {
+    s.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
+}
+
+fn text(v: &Value) -> String {
+    v.as_str().unwrap_or_default().to_string()
+}
+
+/// Review comments, in creation order, grouped into threads by the comment they answer.
+fn github_threads(comments: &[Value]) -> Vec<Thread> {
+    let mut out: Vec<Thread> = vec![];
+    for c in comments {
+        let said = (text(&c["user"]["login"]), text(&c["body"]));
+        match c["in_reply_to_id"].as_u64() {
+            Some(root) => {
+                if let Some(t) = out.iter_mut().find(|t| t.id == root.to_string()) {
+                    t.comments.push(said);
+                }
+            }
+            None => {
+                let line = c["line"].as_u64().map(|l| l as u32);
+                let left = c["side"] == "LEFT";
+                out.push(Thread { id: c["id"].to_string(), path: text(&c["path"]), new_line: line.filter(|_| !left), old_line: line.filter(|_| left), comments: vec![said] });
+            }
+        }
+    }
+    out
+}
+
+/// Discussions that sit on a diff line (the others are general comments and system notes).
+fn gitlab_threads(discussions: &[Value]) -> Vec<Thread> {
+    discussions
+        .iter()
+        .filter_map(|d| {
+            let notes = d["notes"].as_array()?;
+            let pos = &notes.first()?["position"];
+            let line = |k: &str| pos[k].as_u64().map(|l| l as u32);
+            (!pos.is_null()).then(|| Thread {
+                id: text(&d["id"]),
+                path: text(&pos["new_path"]),
+                new_line: line("new_line"),
+                old_line: line("old_line"),
+                comments: notes.iter().filter(|n| n["system"] != true).map(|n| (text(&n["author"]["username"]), text(&n["body"]))).collect(),
+            })
+        })
+        .collect()
+}
+
 fn day(v: &Value) -> String {
     v.as_str().unwrap_or_default().chars().take(10).collect()
 }
@@ -446,9 +721,9 @@ fn github_pr(v: &Value) -> PullRequest {
 }
 
 fn gitlab_mr(v: &Value) -> PullRequest {
-    let full = v["references"]["full"].as_str().unwrap_or_default(); // "group/project!12"
+    let full = v["references"]["full"].as_str().unwrap_or_default(); // "group/project!12", issues "group/project#12"
     PullRequest {
-        repo: full.split('!').next().unwrap_or_default().to_string(),
+        repo: full.split(['!', '#']).next().unwrap_or_default().to_string(),
         number: v["iid"].as_u64().unwrap_or(0),
         title: v["title"].as_str().unwrap_or_default().to_string(),
         author: v["author"]["username"].as_str().unwrap_or_default().to_string(),
@@ -521,6 +796,41 @@ mod tests {
         assert_eq!(p("ssh://git@gitlab.example.com:2222/group/sub/shop.git").as_deref(), Some("gitlab.example.com group/sub/shop"));
         assert_eq!(p("https://gitlab.com/group/shop/").as_deref(), Some("gitlab.com group/shop"));
         assert_eq!(p("/local/path/repo"), None);
+    }
+
+    #[test]
+    fn line_threads_parse_from_github_and_gitlab_json() {
+        let gh = serde_json::json!([
+            {"id": 1, "path": "a.rs", "line": 5, "side": "RIGHT", "user": {"login": "ann"}, "body": "why?"},
+            {"id": 2, "in_reply_to_id": 1, "path": "a.rs", "line": 5, "user": {"login": "bob"}, "body": "because"},
+            {"id": 3, "path": "b.rs", "line": 9, "side": "LEFT", "user": {"login": "ann"}, "body": "gone?"},
+            {"id": 4, "path": "b.rs", "line": null, "user": {"login": "ann"}, "body": "outdated"}
+        ]);
+        let t = super::github_threads(gh.as_array().unwrap());
+        assert_eq!(t.len(), 3);
+        assert_eq!((t[0].id.as_str(), t[0].new_line, t[0].comments.len()), ("1", Some(5), 2));
+        assert_eq!((t[1].new_line, t[1].old_line), (None, Some(9)));
+        assert_eq!((t[2].new_line, t[2].old_line), (None, None));
+        let gl = serde_json::json!([
+            {"id": "d1", "notes": [{"body": "general", "author": {"username": "x"}, "position": null}]},
+            {"id": "d2", "notes": [
+                {"body": "here", "author": {"username": "ann"}, "position": {"new_path": "a.rs", "new_line": 3, "old_line": 2}},
+                {"body": "changed the line", "system": true, "author": {"username": "ann"}},
+                {"body": "ok", "author": {"username": "bob"}}
+            ]}
+        ]);
+        let t = super::gitlab_threads(gl.as_array().unwrap());
+        assert_eq!(t.len(), 1);
+        assert_eq!((t[0].id.as_str(), t[0].path.as_str(), t[0].new_line, t[0].old_line, t[0].comments.len()), ("d2", "a.rs", Some(3), Some(2), 2));
+    }
+
+    #[test]
+    fn issue_branches_round_trip() {
+        assert_eq!(super::issue_branch(123, "Crash when saving: \"Untitled\" file!"), "fix/123-crash-when-saving-untitled-file");
+        assert_eq!(super::issue_branch(7, "Ошибка"), "fix/7");
+        assert!(super::issue_branch(1, &"a ".repeat(60)).len() <= "fix/1-".len() + 40);
+        let b = super::branch_issue;
+        assert_eq!([b("fix/123-crash"), b("123-crash"), b("feature/45"), b("main"), b("v2"), b("2024"), b("fix/12a")], [Some(123), Some(123), Some(45), None, None, None, None]);
     }
 
     #[test]

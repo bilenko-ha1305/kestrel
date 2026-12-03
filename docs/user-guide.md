@@ -109,11 +109,34 @@ Notifications if none appear.
   pipeline's jobs) with a summary like *1 failed · 2 passed*, failures first, each opening its log in
   the browser; the rendered description; and **your review**: *Approve*, *Request changes* (GitHub)
   or *Comment*, with an optional message.
-- **Files:** the changed files and their diffs.
+- **Merge** (open pull requests): *Merge commit*, *Squash* or *Rebase* (GitHub; GitLab uses the
+  project's merge method), and *Delete branch* removes the source branch on the host afterwards
+  (GitHub: not when it is in a fork). Your local branch is kept.
+- **Files:** the changed files and their diffs. **Click a line** to comment on it; existing threads
+  show under their line, each with a reply box. Comments on lines that are no longer in the diff are
+  listed above it as *Outdated*.
 - **Check out** fetches it into a local
   `pr-<number>` branch and switches to it, so you can build and test it. Running it again updates
   the branch (fast-forward only).
 - **Open in browser**, ↻ to reload (checks don't refresh on their own), ← back to History.
+
+**Create a pull request** with **+** in the section header (current branch) or **right-click a local
+branch → Create pull request…**. Pick the base branch on `origin`; the title and description are
+filled from the branch's commits, plus *Closes #n* when the branch belongs to an issue. Reviewers are
+usernames and labels are comma separated; tick *Draft* if it isn't ready. A branch without an upstream
+or with unpushed commits is pushed to `origin` first.
+
+## Issues
+
+The **Issues** section lists the repository's open issues (first 50). Click one to open it in the
+browser; **+** creates one (optionally starting a branch for it). **Right-click an issue** to:
+
+- **Start branch** `fix/<number>-<title>` from the current commit and switch to it;
+- **Check out** or **Create pull request…** for the branch already working on it;
+- **Link to** the current branch, for a branch not named after the issue.
+
+A branch belongs to an issue when it is linked, or when its name starts with the number of an open
+issue (`fix/123-…`, `123-…`). Its pull request then says *Closes #123*, which closes the issue on merge.
 
 ## Committing
 

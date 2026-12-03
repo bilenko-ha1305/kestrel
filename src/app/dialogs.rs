@@ -79,6 +79,8 @@ impl App {
             Dialog::Create(c) => self.create_dialog(ctx, c, acts),
             Dialog::Release(r) => self.release_dialog(ctx, r, acts),
             Dialog::Rebase(r) => self.rebase_dialog(ctx, r, acts),
+            Dialog::NewPr(d) => self.new_pr_dialog(ctx, d, acts),
+            Dialog::NewIssue(d) => self.issue_dialog(ctx, d, acts),
         };
         if keep && self.dialog.is_none() {
             self.dialog = Some(d);

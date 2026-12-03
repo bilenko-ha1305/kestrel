@@ -334,11 +334,7 @@ pub(super) type DiffEdit<'a> = (&'a BTreeSet<usize>, &'static [(&'static str, bo
 /// Scrollable unified diff with old/new line numbers. With `edit`, `+`/`-` lines toggle on click
 /// and hunk headers get stage / unstage / discard buttons.
 pub(super) fn diff_rows(ui: &mut egui::Ui, id: &str, lines: &[DiffLine], width_chars: usize, mut edit: Option<DiffEdit>) {
-    let font = FontId::monospace(12.5);
-    let char_w = ui.fonts(|f| f.glyph_width(&font, 'm'));
-    let num_w = char_w * 5.0 + 8.0;
-    let gutter = num_w * 2.0;
-    let width = (gutter + 30.0 + char_w * width_chars as f32).max(ui.available_width());
+    let width = diff_width_px(ui, width_chars);
     ui.spacing_mut().item_spacing = Vec2::ZERO;
     egui::ScrollArea::both().id_salt(id).auto_shrink(false).show_rows(ui, 20.0, lines.len(), |ui, range| {
         for (k, line) in lines.iter().enumerate().take(range.end).skip(range.start) {
@@ -351,40 +347,55 @@ pub(super) fn diff_rows(ui: &mut egui::Ui, id: &str, lines: &[DiffLine], width_c
                 }
             }
             let picked = edit.as_ref().is_some_and(|(sel, ..)| sel.contains(&line.raw));
-            let p = ui.painter();
-            let (bg, gbg, fg, sign) = match line.kind {
-                Kind::Add => (pal().add_bg, pal().add_gutter, pal().text, "+"),
-                Kind::Del => (pal().del_bg, pal().del_gutter, pal().text, "-"),
-                Kind::Hunk => (pal().hunk_bg, pal().hunk_bg, pal().accent, ""),
-                Kind::Meta => (pal().bg, pal().gutter_bg, pal().faint, ""),
-                Kind::Ctx => (pal().bg, pal().gutter_bg, pal().text, ""),
-            };
-            p.rect_filled(rect, 0.0, bg);
-            let g = Rect::from_min_size(rect.min, vec2(gutter, rect.height()));
-            p.rect_filled(g, 0.0, if picked { pal().file_sel } else { gbg });
-            if picked {
-                p.rect_filled(Rect::from_min_size(rect.min, vec2(3.0, rect.height())), 0.0, pal().accent);
-            } else if change && resp.hovered() {
-                p.rect_filled(g, 0.0, pal().row_hover);
-            }
-            p.vline(g.right(), rect.y_range(), Stroke::new(1.0_f32, pal().border));
-            let y = rect.center().y;
-            let num = |n: Option<u32>| n.map(|n| n.to_string()).unwrap_or_default();
-            p.text(pos2(rect.left() + num_w - 6.0, y), Align2::RIGHT_CENTER, num(line.old), font.clone(), pal().faint);
-            p.text(pos2(rect.left() + gutter - 8.0, y), Align2::RIGHT_CENTER, num(line.new), font.clone(), pal().faint);
-            let x = g.right() + 10.0;
-            let sign_color = match line.kind {
-                Kind::Add => pal().green,
-                Kind::Del => pal().red,
-                _ => fg,
-            };
-            p.text(pos2(x, y), Align2::LEFT_CENTER, sign, font.clone(), sign_color);
-            p.text(pos2(x + char_w * 1.5, y), Align2::LEFT_CENTER, &line.text, font.clone(), fg);
+            paint_diff_line(ui, rect, line, picked, change && resp.hovered());
             if let (Kind::Hunk, Some((_, actions, acts))) = (line.kind, &mut edit) {
                 hunk_buttons(ui, rect, lines, k, actions, acts);
             }
         }
     });
+}
+
+/// Width of a diff row: both line-number gutters plus the longest line.
+pub(super) fn diff_width_px(ui: &egui::Ui, width_chars: usize) -> f32 {
+    let char_w = ui.fonts(|f| f.glyph_width(&FontId::monospace(12.5), 'm'));
+    ((char_w * 5.0 + 8.0) * 2.0 + 30.0 + char_w * width_chars as f32).max(ui.available_width())
+}
+
+/// One 20 px diff row: gutters with old / new line numbers, sign and text.
+pub(super) fn paint_diff_line(ui: &egui::Ui, rect: Rect, line: &DiffLine, picked: bool, hovered: bool) {
+    let font = FontId::monospace(12.5);
+    let char_w = ui.fonts(|f| f.glyph_width(&font, 'm'));
+    let num_w = char_w * 5.0 + 8.0;
+    let gutter = num_w * 2.0;
+    let p = ui.painter();
+    let (bg, gbg, fg, sign) = match line.kind {
+        Kind::Add => (pal().add_bg, pal().add_gutter, pal().text, "+"),
+        Kind::Del => (pal().del_bg, pal().del_gutter, pal().text, "-"),
+        Kind::Hunk => (pal().hunk_bg, pal().hunk_bg, pal().accent, ""),
+        Kind::Meta => (pal().bg, pal().gutter_bg, pal().faint, ""),
+        Kind::Ctx => (pal().bg, pal().gutter_bg, pal().text, ""),
+    };
+    p.rect_filled(rect, 0.0, bg);
+    let g = Rect::from_min_size(rect.min, vec2(gutter, rect.height()));
+    p.rect_filled(g, 0.0, if picked { pal().file_sel } else { gbg });
+    if picked {
+        p.rect_filled(Rect::from_min_size(rect.min, vec2(3.0, rect.height())), 0.0, pal().accent);
+    } else if hovered {
+        p.rect_filled(g, 0.0, pal().row_hover);
+    }
+    p.vline(g.right(), rect.y_range(), Stroke::new(1.0_f32, pal().border));
+    let y = rect.center().y;
+    let num = |n: Option<u32>| n.map(|n| n.to_string()).unwrap_or_default();
+    p.text(pos2(rect.left() + num_w - 6.0, y), Align2::RIGHT_CENTER, num(line.old), font.clone(), pal().faint);
+    p.text(pos2(rect.left() + gutter - 8.0, y), Align2::RIGHT_CENTER, num(line.new), font.clone(), pal().faint);
+    let x = g.right() + 10.0;
+    let sign_color = match line.kind {
+        Kind::Add => pal().green,
+        Kind::Del => pal().red,
+        _ => fg,
+    };
+    p.text(pos2(x, y), Align2::LEFT_CENTER, sign, font.clone(), sign_color);
+    p.text(pos2(x + char_w * 1.5, y), Align2::LEFT_CENTER, &line.text, font, fg);
 }
 
 /// Buttons at the visible right end of hunk header `k`: act on all of the hunk's `+`/`-` lines.

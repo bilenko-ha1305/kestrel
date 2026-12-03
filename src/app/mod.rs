@@ -30,6 +30,7 @@ mod prs_view;
 mod alerts;
 mod create_repo;
 mod rebase;
+mod compose;
 
 use theme::*;
 use sidebar::*;
@@ -130,6 +131,8 @@ enum Dialog {
     Create(create_repo::CreateDlg),
     Release(release::ReleaseDlg),
     Rebase(rebase::RebaseDlg),
+    NewPr(compose::NewPrDlg),
+    NewIssue(compose::IssueDlg),
 }
 
 enum Act {
@@ -191,6 +194,11 @@ enum Act {
     RefreshPrs,
     /// Show a pull request in the main area.
     OpenPr(api::PullRequest),
+    /// Open the "Create pull request" dialog for this local branch.
+    NewPr(String),
+    NewIssue,
+    /// Link a local branch to an issue number.
+    LinkIssue(String, u64),
     /// Open the interactive rebase dialog for the commits from this hash up to HEAD.
     OpenRebase(String),
     /// Run an interactive rebase; `msgs` are (hash, new message) for reworded commits.
@@ -1104,6 +1112,14 @@ impl App {
             Act::OpenPr(pr) => {
                 self.open_pr(pr, ctx);
                 self.view = View::PullRequests;
+            }
+            Act::NewPr(branch) => self.open_new_pr_dialog(branch),
+            Act::NewIssue => self.open_issue_dialog(),
+            Act::LinkIssue(branch, n) => {
+                let Some(repo) = self.repo.as_ref().map(|r| r.display().to_string()) else { return };
+                // shortcut: links of deleted branches stay in the profile (a few bytes each); prune if it ever matters.
+                self.profile_mut().issue_links.entry(repo).or_default().insert(branch.clone(), n);
+                self.ok(format!("{branch} linked to #{n}"));
             }
             Act::OpenImage => {
                 if self.image_preview.is_some() {

@@ -58,6 +58,11 @@ explain commits and write commit messages without leaving the history.
   approve, comment or request changes.
 - **System notifications** when someone asks for your review or your pull request is approved.
 - **Check out a pull request** locally in one click.
+- **Create pull requests** from a branch, with reviewers, labels and draft; the branch is pushed first if needed.
+- **Comment on lines** in the Files tab and reply to existing threads.
+- **Merge** (merge commit, squash or rebase) and delete the branch, from the app.
+- **Issues:** see and create them, start a branch from one (`fix/123-title`) or link one to a branch,
+  so its pull request closes the issue.
 - **Create releases** on GitHub or GitLab from a commit or tag, with the next version suggested.
 - Works with **GitHub**, **GitHub Enterprise** and **GitLab** (including self-hosted).
 
