@@ -78,6 +78,7 @@ impl App {
             Dialog::Clone(c) => self.clone_dialog(ctx, c, acts),
             Dialog::Create(c) => self.create_dialog(ctx, c, acts),
             Dialog::Release(r) => self.release_dialog(ctx, r, acts),
+            Dialog::Rebase(r) => self.rebase_dialog(ctx, r, acts),
         };
         if keep && self.dialog.is_none() {
             self.dialog = Some(d);

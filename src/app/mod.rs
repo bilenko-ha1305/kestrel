@@ -29,6 +29,7 @@ mod release;
 mod prs_view;
 mod alerts;
 mod create_repo;
+mod rebase;
 
 use theme::*;
 use sidebar::*;
@@ -126,6 +127,7 @@ enum Dialog {
     Clone(CloneDlg),
     Create(create_repo::CreateDlg),
     Release(release::ReleaseDlg),
+    Rebase(rebase::RebaseDlg),
 }
 
 enum Act {
@@ -182,6 +184,10 @@ enum Act {
     RefreshPrs,
     /// Show a pull request in the main area.
     OpenPr(api::PullRequest),
+    /// Open the interactive rebase dialog for the commits from this hash up to HEAD.
+    OpenRebase(String),
+    /// Run an interactive rebase; `msgs` are (hash, new message) for reworded commits.
+    Rebase { base: String, todo: String, msgs: Vec<(String, String)> },
 }
 
 fn git_act(args: &[&str]) -> Act {
@@ -192,6 +198,8 @@ pub struct App {
     repo: Option<PathBuf>,
     branch: String,
     ahead_behind: Option<(u32, u32)>,
+    /// A rebase stopped partway and waits for continue / skip / abort.
+    rebasing: bool,
     commits: Vec<Commit>,
     rows: Vec<Row>,
     lanes: usize,
@@ -271,6 +279,7 @@ impl App {
             repo: None,
             branch: String::new(),
             ahead_behind: None,
+            rebasing: false,
             commits: vec![],
             rows: vec![],
             lanes: 1,
@@ -559,6 +568,7 @@ impl App {
         let branch = git::run(&repo, &["branch", "--show-current"]).unwrap_or_default();
         self.branch = if branch.trim().is_empty() { "detached HEAD".into() } else { branch.trim().into() };
         self.ahead_behind = git::ahead_behind(&repo);
+        self.rebasing = git::rebase_in_progress(&repo);
         self.branches = git::branches(&repo).unwrap_or_default();
         self.tags = git::tags(&repo);
         self.stashes = git::stashes(&repo);
@@ -1023,6 +1033,32 @@ impl App {
             }
             Act::CleanupBranches => self.cleanup_branches(true),
             Act::NewRelease(target) => self.open_release_dialog(target),
+            Act::OpenRebase(from) => self.open_rebase_dialog(&from),
+            Act::Rebase { base, todo, msgs } => {
+                let Some(repo) = self.repo.clone() else { return };
+                let paths: Result<Vec<PathBuf>, String> = msgs
+                    .iter()
+                    .map(|(hash, msg)| {
+                        let p = git::reword_msg_path(&repo, hash)?;
+                        std::fs::write(&p, msg).map_err(|e| format!("Can't save the new message: {e}"))?;
+                        Ok(p)
+                    })
+                    .collect();
+                match paths.and_then(|_| git::rebase(&repo, &base, &todo)) {
+                    Ok(_) => self.ok("Rebase done"),
+                    Err(e) if git::rebase_in_progress(&repo) => self.err(format!("Rebase paused: {e}")),
+                    Err(e) => self.err(e),
+                }
+                self.refresh();
+                if !self.rebasing {
+                    // shortcut: when the rebase pauses, the message files stay in the git dir (small, harmless); clean up on finish only.
+                    for (hash, _) in &msgs {
+                        if let Ok(p) = git::reword_msg_path(&repo, hash) {
+                            let _ = std::fs::remove_file(p);
+                        }
+                    }
+                }
+            }
             Act::SetTheme(t) => self.store.theme = t.into(),
             Act::RefreshPrs => self.load_prs(ctx),
             Act::ToggleCommitBody => self.body_open = !self.body_open,
@@ -1104,6 +1140,9 @@ impl eframe::App for App {
             self.chat_panel(ctx, &mut acts);
         }
         self.toolbar(ctx, &mut acts);
+        if self.rebasing {
+            self.rebase_bar(ctx, &mut acts);
+        }
         self.repo_tabs(ctx, &mut acts);
         if self.repo.is_some() && self.view == View::Docs {
             self.docs_view(ctx, &mut acts);

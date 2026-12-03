@@ -19,13 +19,15 @@ fn tidy_date(d: &str) -> String {
     d.split(' ').map(|w| if w.len() > 1 && w.starts_with('0') && w.as_bytes()[1].is_ascii_digit() { &w[1..] } else { w }).collect::<Vec<_>>().join(" ")
 }
 
-fn output(repo: &Path, args: &[&str], ok_codes: &[i32]) -> Result<String, String> {
+fn output(repo: &Path, args: &[&str], ok_codes: &[i32], env: &[(&str, &str)]) -> Result<String, String> {
     let out = crate::platform::command("git")
         .arg("-C")
         .arg(repo)
         .args(args)
         .env("GIT_TERMINAL_PROMPT", "0") // fail instead of hanging on a credential prompt
+        .env("GIT_EDITOR", "true") // no terminal to edit in: keep git's default message (merge, squash, rebase --continue)
         .envs(PROFILE_ENV.lock().unwrap().iter().map(|(k, v)| (k, v)))
+        .envs(env.iter().copied())
         .output()
         .map_err(|e| format!("failed to run git: {e}"))?;
     let code = out.status.code().unwrap_or(-1);
@@ -38,7 +40,69 @@ fn output(repo: &Path, args: &[&str], ok_codes: &[i32]) -> Result<String, String
 }
 
 pub fn run(repo: &Path, args: &[&str]) -> Result<String, String> {
-    output(repo, args, &[0])
+    output(repo, args, &[0], &[])
+}
+
+/// Starts `git rebase -i` onto `base` (a commit, or `--root`) with `todo` as the plan, no editor involved.
+pub fn rebase(repo: &Path, base: &str, todo: &str) -> Result<String, String> {
+    let editor = r#"printf '%s\n' "$KESTREL_TODO" >"#; // git runs it as `sh -c '<editor> "$@"' <todo file>`
+    output(repo, &["rebase", "-i", "--autostash", base], &[0], &[("GIT_SEQUENCE_EDITOR", editor), ("KESTREL_TODO", todo)])
+}
+
+/// Where a reworded commit's new message waits until the rebase reaches it (inside the git dir).
+pub fn reword_msg_path(repo: &Path, hash: &str) -> Result<PathBuf, String> {
+    run(repo, &["rev-parse", "--git-path", &format!("kestrel-reword-{hash}")]).map(|p| repo.join(p.trim()))
+}
+
+/// A rebase stopped partway (conflict, or an `exec` that failed) and waits for continue / skip / abort.
+pub fn rebase_in_progress(repo: &Path) -> bool {
+    ["rebase-merge", "rebase-apply"].iter().any(|d| run(repo, &["rev-parse", "--git-path", d]).is_ok_and(|p| repo.join(p.trim()).is_dir()))
+}
+
+/// (hash, subject, full message)
+pub type RebaseCommit = (String, String, String);
+
+/// Commits from `from` up to HEAD, oldest first, and the base to rebase onto.
+pub fn rebase_commits(repo: &Path, from: &str) -> Result<(String, Vec<RebaseCommit>), String> {
+    run(repo, &["merge-base", "--is-ancestor", from, "HEAD"]).map_err(|_| "Pick a commit on the current branch.".to_string())?;
+    let parent = format!("{from}^");
+    let (base, range) = match run(repo, &["rev-parse", "--verify", "--quiet", &parent]) {
+        Ok(p) => (p.trim().to_string(), format!("{parent}..HEAD")),
+        Err(_) => ("--root".to_string(), "HEAD".to_string()),
+    };
+    let out = run(repo, &["log", "--reverse", "--format=%H%x1f%P%x1f%s%x1f%B%x1e", &range])?;
+    let mut commits = vec![];
+    for rec in out.split('\x1e') {
+        let f: Vec<&str> = rec.trim_start_matches('\n').splitn(4, '\x1f').collect();
+        if f.len() < 4 {
+            continue;
+        }
+        if f[1].split_whitespace().count() > 1 {
+            return Err("There are merge commits after this one; only a straight line of commits can be rebased here.".into());
+        }
+        commits.push((f[0].to_string(), f[2].to_string(), f[3].trim_end().to_string()));
+    }
+    Ok((base, commits))
+}
+
+/// The rebase plan, oldest first, from (verb, hash) pairs; verbs are git's: pick, reword, squash, fixup, drop.
+/// A reword becomes a pick plus an amend from `reword_msg_path`, so it needs no editor and survives a conflict stop.
+pub fn rebase_todo(steps: &[(&str, &str)]) -> Result<String, String> {
+    let mut todo = String::new();
+    let mut kept = false;
+    for &(verb, hash) in steps {
+        match verb {
+            "squash" | "fixup" if !kept => return Err("The first kept commit can't be squashed or fixed up: there's no commit above it to meld into.".into()),
+            "drop" => {}
+            _ => kept = true,
+        }
+        if verb == "reword" {
+            todo += &format!("pick {hash}\nexec git commit --amend --no-verify --cleanup=strip -F \"$(git rev-parse --git-path kestrel-reword-{hash})\"\n");
+        } else {
+            todo += &format!("{verb} {hash}\n");
+        }
+    }
+    Ok(todo + "noop\n") // keeps the plan non-empty when everything is dropped
 }
 
 pub fn toplevel(path: &Path) -> Result<PathBuf, String> {
@@ -286,7 +350,7 @@ pub fn diff(repo: &Path, src: &DiffSource) -> Result<String, String> {
     match src {
         // `--no-index` exits 1 when files differ, which is always the case here.
         DiffSource::Unstaged { path, untracked: true } => {
-            output(repo, &["diff", "--no-color", "--no-index", "--", "/dev/null", path], &[0, 1])
+            output(repo, &["diff", "--no-color", "--no-index", "--", "/dev/null", path], &[0, 1], &[])
         }
         DiffSource::Unstaged { path, .. } => run(repo, &["diff", "--no-color", "--", path]),
         DiffSource::Staged(path) => run(repo, &["diff", "--no-color", "--cached", "--", path]),
@@ -476,6 +540,69 @@ mod tests {
         step(&|| git(&["commit", "-q", "-am", "b"])); // committed outside the app
         step(&|| git(&["branch", "feature"]));
         step(&|| std::fs::write(dir.join("new.txt"), "x").unwrap()); // untracked
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn rebase_todo_rejects_squash_without_a_commit_above() {
+        assert!(rebase_todo(&[("drop", "a"), ("fixup", "b")]).is_err());
+        assert_eq!(rebase_todo(&[("drop", "a"), ("pick", "b"), ("squash", "c")]).unwrap(), "drop a\npick b\nsquash c\nnoop\n");
+    }
+
+    /// Reorder, reword, squash, fixup and drop on a real repository, then a conflict stop.
+    #[test]
+    fn interactive_rebase_applies_the_plan() {
+        let dir = std::env::temp_dir().join(format!("kestrel-rebase-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let git = |args: &[&str]| {
+            let out = std::process::Command::new("git").arg("-C").arg(&dir).args(args).output().unwrap();
+            assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+            String::from_utf8_lossy(&out.stdout).trim().to_string()
+        };
+        git(&["init", "-q", "-b", "main"]);
+        for (k, v) in [("user.name", "t"), ("user.email", "t@t"), ("commit.gpgsign", "false")] {
+            git(&["config", k, v]);
+        }
+        for f in ["a", "b", "c", "d", "e"] {
+            std::fs::write(dir.join(f), f).unwrap();
+            git(&["add", f]);
+            git(&["commit", "-qm", f]);
+        }
+        let (base, commits) = rebase_commits(&dir, &git(&["rev-parse", "HEAD~3"])).unwrap();
+        assert_eq!(base, git(&["rev-parse", "HEAD~4"]));
+        let h: Vec<&str> = commits.iter().map(|c| c.0.as_str()).collect();
+        assert_eq!(commits.iter().map(|c| c.1.as_str()).collect::<Vec<_>>(), ["b", "c", "d", "e"]);
+        std::fs::write(reword_msg_path(&dir, h[3]).unwrap(), "E reworded\n\nbody").unwrap();
+        let todo = rebase_todo(&[("reword", h[3]), ("squash", h[0]), ("drop", h[1]), ("pick", h[2])]).unwrap();
+        rebase(&dir, &base, &todo).unwrap();
+        assert!(!rebase_in_progress(&dir));
+        assert_eq!(git(&["log", "--format=%s"]), "d\nE reworded\na");
+        assert_eq!(git(&["show", "-s", "--format=%B", "HEAD~"]).lines().filter(|l| !l.is_empty()).collect::<Vec<_>>(), ["E reworded", "body", "b"]);
+        assert_eq!(git(&["ls-files"]), "a\nb\nd\ne", "c was dropped");
+
+        let (base, commits) = rebase_commits(&dir, &git(&["rev-parse", "HEAD~2"])).unwrap();
+        assert_eq!(base, "--root");
+        let todo = rebase_todo(&[("pick", &commits[0].0), ("fixup", &commits[2].0), ("drop", &commits[1].0)]).unwrap();
+        rebase(&dir, &base, &todo).unwrap();
+        assert_eq!(git(&["log", "--format=%s"]), "a");
+        let commit_x = || {
+            std::fs::write(dir.join("x"), "1").unwrap();
+            git(&["add", "x"]);
+            git(&["commit", "-qm", "x1"]);
+            std::fs::write(dir.join("x"), "2").unwrap();
+            git(&["commit", "-qam", "x2"]);
+        };
+        commit_x();
+        let (base, commits) = rebase_commits(&dir, &git(&["rev-parse", "HEAD~"])).unwrap();
+        rebase(&dir, &base, &rebase_todo(&[("drop", &commits[0].0), ("drop", &commits[1].0)]).unwrap()).unwrap();
+        assert_eq!(git(&["log", "--format=%s"]), "a", "everything dropped");
+        commit_x();
+        let (base, commits) = rebase_commits(&dir, &git(&["rev-parse", "HEAD~"])).unwrap();
+        rebase(&dir, &base, &rebase_todo(&[("pick", &commits[1].0), ("pick", &commits[0].0)]).unwrap()).unwrap_err();
+        assert!(rebase_in_progress(&dir), "stops on the conflict");
+        git(&["rebase", "--abort"]);
+        assert!(!rebase_in_progress(&dir));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

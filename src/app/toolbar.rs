@@ -133,6 +133,26 @@ impl App {
             });
     }
 
+    /// Strip under the toolbar while a rebase is stopped (conflict or failed step).
+    pub(super) fn rebase_bar(&self, ctx: &egui::Context, acts: &mut Vec<Act>) {
+        egui::TopBottomPanel::top("rebase_bar")
+            .frame(egui::Frame::new().fill(pal().surface).inner_margin(Margin::symmetric(14, 6)).stroke(Stroke::new(1.0_f32, pal().border)))
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(icon::WARNING).size(14.0).color(pal().amber));
+                    let msg = "Rebase paused. Resolve conflicts and stage the files, then continue.";
+                    ui.label(RichText::new(msg).size(12.5).color(pal().text));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        for (label, arg) in [("Abort", "--abort"), ("Skip commit", "--skip"), ("Continue", "--continue")] {
+                            if ui.add(egui::Button::new(RichText::new(label).size(12.5)).corner_radius(6)).clicked() {
+                                acts.push(git_act(&["rebase", arg]));
+                            }
+                        }
+                    });
+                });
+            });
+    }
+
     pub(super) fn toast(&mut self, ctx: &egui::Context) {
         let Some((msg, is_err, t)) = &self.status else { return };
         let ttl = if *is_err { 8.0 } else { 3.0 };

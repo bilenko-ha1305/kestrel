@@ -244,6 +244,10 @@ impl App {
                 acts.push(git_act(&["cherry-pick", &c.hash]));
                 ui.close_menu();
             }
+            if ui.add_enabled(!self.rebasing, egui::Button::new("Interactive rebase from here…")).clicked() {
+                acts.push(Act::OpenRebase(c.hash.clone()));
+                ui.close_menu();
+            }
             if ui.button("Revert").clicked() {
                 acts.push(git_act(&["revert", "--no-edit", &c.hash]));
                 ui.close_menu();

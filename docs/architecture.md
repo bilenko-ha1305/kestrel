@@ -26,6 +26,7 @@ Claude Code CLI driven in headless mode.
 | `app/alerts.rs` | Background check for review requests and approvals; system notifications |
 | `app/create_repo.rs` | Create repository dialog |
 | `app/release.rs` | Create release dialog |
+| `app/rebase.rs` | Interactive rebase dialog (drag to reorder; pick / reword / squash / fixup / drop) |
 | `app/welcome.rs` | First-run start screen: setup checks, identity, open or clone |
 | `app/widgets.rs` | Small shared widgets |
 | `git.rs` | `git` CLI calls and parsing (log, status, branches, stashes, diffs) |

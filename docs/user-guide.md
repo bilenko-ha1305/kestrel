@@ -66,6 +66,10 @@ their own within a few seconds, and right away when you switch back to the windo
   its changes open in the bottom panel.
 - **Right-click a commit** to copy its hash, check it out (detached), cherry-pick it onto the current
   branch, revert it, or have Claude explain it. The commit header in the bottom panel has **Explain** too.
+- **Interactive rebase from here…** (right-click a commit on the current branch) lists it and every
+  commit after it, oldest first. Drag rows to reorder; set each to Pick, Reword (edit the message
+  inline), Squash or Fixup (meld into the row above) or Drop. Uncommitted changes are stashed and
+  restored around it. If git stops on a conflict, a bar offers **Continue**, **Skip commit** and **Abort**.
 - `main` / `master` is always listed first. **Pin** a local branch (right-click) to keep it at the top
   too, under `main`; pins are per repository and protect the branch from branch cleanup.
 - **Right-click a branch** to check it out, merge it, delete it (only if merged), copy its name, or
