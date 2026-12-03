@@ -122,7 +122,9 @@ Notifications if none appear.
 
 **Create a pull request** with **+** in the section header (current branch) or **right-click a local
 branch → Create pull request…**. Pick the base branch on `origin`; the title and description are
-filled from the branch's commits, plus *Closes #n* when the branch belongs to an issue. Reviewers are
+filled from the branch's commits, or the description from the repository's pull request template on the base branch
+(`.github/pull_request_template.md` and the other places GitHub looks, or GitLab's
+`.gitlab/merge_request_templates/Default.md`), plus *Closes #n* when the branch belongs to an issue. Reviewers are
 usernames and labels are comma separated; tick *Draft* if it isn't ready. A branch without an upstream
 or with unpushed commits is pushed to `origin` first.
 

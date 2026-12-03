@@ -39,6 +39,13 @@ fn names(s: &str, spaces: bool) -> Vec<String> {
     s.split(|c: char| c == ',' || (spaces && c.is_whitespace())).map(|x| x.trim().trim_start_matches('@')).filter(|x| !x.is_empty()).map(String::from).collect()
 }
 
+/// The pull request template the host would use, from a repository's file list: GitHub looks in
+/// .github/, the root and docs/ (any case); GitLab uses .gitlab/merge_request_templates/Default.md.
+fn template_path<'a>(files: &[&'a str]) -> Option<&'a str> {
+    let wanted = [".github/pull_request_template.md", "pull_request_template.md", "docs/pull_request_template.md", ".gitlab/merge_request_templates/default.md"];
+    wanted.iter().find_map(|w| files.iter().copied().find(|f| f.eq_ignore_ascii_case(w)))
+}
+
 fn create_button(ui: &mut egui::Ui, label: &str, can: bool) -> bool {
     let btn = egui::Button::new(bold(label).color(if can { pal().on_accent } else { pal().faint })).fill(if can { pal().accent } else { pal().surface }).corner_radius(6);
     ui.add_enabled(can, btn).clicked()
@@ -80,7 +87,15 @@ impl App {
             [one] => one.to_string(),
             _ => head.rsplit('/').next().unwrap_or(&head).replace(['-', '_'], " "),
         };
-        let mut body = if subjects.len() > 1 { subjects.iter().rev().map(|s| format!("- {s}")).collect::<Vec<_>>().join("\n") } else { String::new() };
+        // The template on the base branch, like the host's own form; otherwise the list of commits.
+        let tree = format!("origin/{base}");
+        let files = git::run(&repo, &["ls-tree", "-r", "--name-only", &tree]).unwrap_or_default();
+        let template = template_path(&files.lines().collect::<Vec<_>>()).and_then(|p| git::run(&repo, &["show", &format!("{tree}:{p}")]).ok());
+        let mut body = match template {
+            Some(t) => t.trim_end().to_string(),
+            None if subjects.len() > 1 => subjects.iter().rev().map(|s| format!("- {s}")).collect::<Vec<_>>().join("\n"),
+            None => String::new(),
+        };
         if let Some(n) = self.issue_of(&head) {
             body = format!("{body}\n\nCloses #{n}").trim_start().to_string();
         }
@@ -273,6 +288,14 @@ impl App {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn template_path_follows_host_lookup_order() {
+        let t = super::template_path;
+        assert_eq!(t(&["README.md", "docs/pull_request_template.md", ".github/PULL_REQUEST_TEMPLATE.md"]), Some(".github/PULL_REQUEST_TEMPLATE.md"));
+        assert_eq!(t(&["src/main.rs", ".gitlab/merge_request_templates/Default.md"]), Some(".gitlab/merge_request_templates/Default.md"));
+        assert_eq!(t(&["src/main.rs"]), None);
+    }
+
     #[test]
     fn names_split_reviewers_and_labels() {
         assert_eq!(super::names("@ann, bob  carl,", true), ["ann", "bob", "carl"]);
