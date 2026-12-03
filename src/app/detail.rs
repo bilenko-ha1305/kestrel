@@ -182,9 +182,16 @@ impl App {
                         let btn = egui::Button::new(bold(label).color(if can { pal().on_accent } else { pal().faint }))
                             .fill(if can { pal().accent } else { pal().surface })
                             .corner_radius(6);
-                        if ui.add_enabled(can, btn).clicked() {
-                            acts.push(Act::Commit);
+                        let r = ui.add_enabled(can, btn).on_hover_text("Right-click to commit without running git hooks");
+                        if r.clicked() {
+                            acts.push(Act::Commit { no_verify: false });
                         }
+                        r.context_menu(|ui| {
+                            if ui.button("Commit without hooks").on_hover_text("git commit --no-verify: skips pre-commit and commit-msg hooks").clicked() {
+                                acts.push(Act::Commit { no_verify: true });
+                                ui.close_menu();
+                            }
+                        });
                         if self.gen_msg.is_some() {
                             ui.spinner();
                         } else if ui

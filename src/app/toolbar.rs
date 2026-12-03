@@ -61,9 +61,25 @@ impl App {
                     acts.push(Act::GitBg("Pull", vec!["pull".into(), "--ff-only".into()]));
                 }
                 let badge = (ahead > 0).then_some(ahead);
-                if tool_button(ui, slot(), "Push", icon::ARROW_LINE_UP, badge, idle, busy == Some("Push")).clicked() {
+                let push = tool_button(ui, slot(), "Push", icon::ARROW_LINE_UP, badge, idle, busy == Some("Push")).on_hover_text("Right-click to push without running git hooks");
+                let push_args = |no_verify: bool| {
                     let args: &[&str] = if self.ahead_behind.is_some() { &["push"] } else { &["push", "-u", "origin", "HEAD"] };
-                    acts.push(Act::GitBg("Push", args.iter().map(|s| s.to_string()).collect()));
+                    let mut args: Vec<String> = args.iter().map(|s| s.to_string()).collect();
+                    if no_verify {
+                        args.push("--no-verify".into());
+                    }
+                    args
+                };
+                if push.clicked() {
+                    acts.push(Act::GitBg("Push", push_args(false)));
+                }
+                if idle {
+                    push.context_menu(|ui| {
+                        if ui.button("Push without hooks").on_hover_text("git push --no-verify: skips the pre-push hook").clicked() {
+                            acts.push(Act::GitBg("Push", push_args(true)));
+                            ui.close_menu();
+                        }
+                    });
                 }
                 let stash = tool_button(ui, slot(), "Stash", icon::ARCHIVE_BOX, None, has_repo, false);
                 let stash_popup = ui.make_persistent_id("stash_popup");

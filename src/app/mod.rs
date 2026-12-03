@@ -139,7 +139,8 @@ enum Act {
     GitBg(&'static str, Vec<String>),
     /// Several git commands in the background, in order.
     GitBgSeq(&'static str, Vec<Vec<String>>),
-    Commit,
+    /// `no_verify` skips the pre-commit and commit-msg hooks.
+    Commit { no_verify: bool },
     Select(usize),
     SelectRef(String),
     /// Jump to a commit by hash; the label is what to highlight in the sidebar.
@@ -916,9 +917,12 @@ impl App {
             }
             Act::GitBg(label, args) => self.run_git_bg(label, vec![args], ctx),
             Act::GitBgSeq(label, cmds) => self.run_git_bg(label, cmds, ctx),
-            Act::Commit => {
-                let msg = self.commit_msg.trim().to_string();
-                if self.run_git(&["commit".into(), "-m".into(), msg]) {
+            Act::Commit { no_verify } => {
+                let mut args = vec!["commit".to_string(), "-m".into(), self.commit_msg.trim().to_string()];
+                if no_verify {
+                    args.push("--no-verify".into());
+                }
+                if self.run_git(&args) {
                     self.commit_msg.clear();
                     if self.changes_count() == 0 && !self.commits.is_empty() {
                         self.select_commit(0);

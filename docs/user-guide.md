@@ -116,6 +116,8 @@ Notifications if none appear.
 The **Commit** tab lists unstaged and staged files. Click a file to see its diff, stage or unstage it
 (one at a time or all), write a message and commit.
 
+- **Right-click Commit** → **Commit without hooks** (`--no-verify`) skips the pre-commit and
+  commit-msg hooks; **right-click Push** in the toolbar → **Push without hooks** skips pre-push.
 - **Write message** asks Claude (Haiku, read-only) to draft a commit message from the staged diff.
 - **Ask Claude to review** has Claude review the uncommitted changes, most important problems first,
   without editing anything.
