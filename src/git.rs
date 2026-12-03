@@ -534,6 +534,8 @@ mod tests {
         let base = lines(&|n| format!("l{n}"));
         std::fs::write(dir.join("f"), &base).unwrap();
         git(&["init", "-q"]);
+        // Git for Windows defaults to autocrlf, which would write the discarded file back with CRLF.
+        git(&["config", "core.autocrlf", "false"]);
         git(&["add", "f"]);
         git(&["commit", "-qm", "one"]);
         // Two hunks: line 2 replaced and a line added after 3; line 18 replaced.

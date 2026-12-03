@@ -1,14 +1,18 @@
 //! Pull requests view: open PRs / MRs the profile's accounts created or were asked to review, and one
-//! PR opened in the app: description, checks / pipeline, changed files, review.
+//! PR opened in the app: description, checks / pipeline, merge, changed files with line comments, review.
+//! Also the repository's open issues.
 
 use super::*;
 
-type Lists = (Vec<api::PullRequest>, Vec<api::PullRequest>, Vec<String>);
+type Lists = (Vec<api::PullRequest>, Vec<api::PullRequest>, Vec<api::Issue>, Vec<String>);
 
 pub(super) struct PrsState {
     mine: Vec<api::PullRequest>,
     review: Vec<api::PullRequest>,
+    pub(super) issues: Vec<api::Issue>,
     errors: Vec<String>,
+    /// Account and "owner/repo" of the open repository's origin, when it has one we can reach.
+    pub(super) dest: Option<(api::Creds, String)>,
     loading: Option<mpsc::Receiver<Lists>>,
     /// Profile the lists were loaded for.
     profile: String,
@@ -41,8 +45,32 @@ struct OpenPr {
     diff_w: usize,
     md: egui_commonmark::CommonMarkCache,
     review: String,
-    sending: Option<mpsc::Receiver<Result<(), String>>>,
+    /// What is being sent (the success message) and its result.
+    sending: Option<(&'static str, mpsc::Receiver<Result<(), String>>)>,
+    /// New line comment being written: diff line index, text.
+    composer: Option<(usize, String)>,
+    /// Reply drafts per thread id.
+    replies: HashMap<String, String>,
+    merge: api::MergeMethod,
+    delete_branch: bool,
+    /// Job log shown under the checks: job name, and its last lines once loaded.
+    log: Option<(String, Option<LogLines>)>,
+    log_rx: Option<mpsc::Receiver<Result<String, String>>>,
 }
+
+/// Something to send to the host, picked while drawing.
+enum Post {
+    Review(api::Review, String),
+    Line(api::LineRef, [String; 3], String),
+    Reply(String, String),
+    Merge(api::MergeMethod, bool),
+    Rerun(u64),
+}
+
+type LogLines = Result<Vec<String>, String>;
+
+/// Lines of a job log kept for display (the end is where failures are).
+const LOG_LINES: usize = 5000;
 
 impl OpenPr {
     fn load(&mut self, ctx: &egui::Context) {
@@ -56,8 +84,21 @@ impl OpenPr {
         self.loading = Some(rx);
     }
 
+    /// Runs `f` against the host on a thread; `done` is the message shown when it succeeds.
+    fn send(&mut self, ctx: &egui::Context, done: &'static str, f: impl FnOnce(&api::Creds, &str, u64) -> Result<(), String> + Send + 'static) {
+        let (c, project, n) = (self.creds.clone(), self.project.clone(), self.pr.number);
+        let (tx, rx) = mpsc::channel();
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(f(&c, &project, n));
+            ctx.request_repaint();
+        });
+        self.sending = Some((done, rx));
+    }
+
     fn select_file(&mut self, i: usize) {
         self.file = i;
+        self.composer = None;
         let patch = self.detail.as_ref().and_then(|d| d.as_ref().ok()).and_then(|d| d.files.get(i)).map(|f| f.patch.as_str()).unwrap_or("");
         self.diff = parse_diff(patch);
         self.diff_w = diff_width(&self.diff);
@@ -90,10 +131,11 @@ impl App {
             _ => None,
         };
         let project = origin.map(|(_, p)| p);
+        let dest = account.as_ref().zip(project.clone()).map(|((c, _), p)| (c.clone(), p));
         let (tx, rx) = mpsc::channel();
         let ctx = ctx.clone();
         std::thread::spawn(move || {
-            let (mut mine, mut review, mut errors) = (vec![], vec![], vec![]);
+            let (mut mine, mut review, mut issues, mut errors) = (vec![], vec![], vec![], vec![]);
             if let Some((c, login)) = &account {
                 match api::pull_requests(c, login, project.as_deref()) {
                     Ok((m, r)) => {
@@ -106,15 +148,21 @@ impl App {
                     }
                     Err(e) => errors.push(format!("{}: {e}", c.provider.label())),
                 }
+                if let Some(p) = &project {
+                    match api::issues(c, p) {
+                        Ok(i) => issues = i,
+                        Err(e) => errors.push(format!("Issues: {e}")),
+                    }
+                }
             }
-            let _ = tx.send((mine, review, errors));
+            let _ = tx.send((mine, review, issues, errors));
             ctx.request_repaint();
         });
         // Keep showing the old lists while reloading the same repository.
         let prev = self.prs.take().filter(|s| s.repo == self.repo);
-        let (mine, review) = prev.map(|s| (s.mine, s.review)).unwrap_or_default();
+        let (mine, review, issues) = prev.map(|s| (s.mine, s.review, s.issues)).unwrap_or_default();
         let repo = self.repo.clone();
-        self.prs = Some(PrsState { mine, review, errors: vec![], loading: Some(rx), profile: self.store.active.clone(), here, repo, notice, open: None });
+        self.prs = Some(PrsState { mine, review, issues, errors: vec![], dest, loading: Some(rx), profile: self.store.active.clone(), here, repo, notice, open: None });
     }
 
     /// Shows a pull request in the app (its host must be a connected account).
@@ -140,6 +188,12 @@ impl App {
             md: Default::default(),
             review: String::new(),
             sending: None,
+            composer: None,
+            replies: HashMap::new(),
+            merge: api::MergeMethod::Merge,
+            delete_branch: true,
+            log: None,
+            log_rx: None,
         };
         o.load(ctx);
         if let Some(st) = &mut self.prs {
@@ -157,8 +211,8 @@ impl App {
         }
         if let Some(st) = &mut self.prs {
             if let Some(rx) = &st.loading {
-                if let Ok((m, r, e)) = rx.try_recv() {
-                    (st.mine, st.review, st.errors) = (m, r, e);
+                if let Ok((m, r, i, e)) = rx.try_recv() {
+                    (st.mine, st.review, st.issues, st.errors) = (m, r, i, e);
                     st.loading = None;
                 }
             }
@@ -184,8 +238,13 @@ impl App {
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let r = ui.add(egui::Button::new(RichText::new(icon::ARROW_CLOCKWISE).size(12.0).color(pal().faint)).frame(false));
-                if r.on_hover_text("Reload pull requests").clicked() {
+                if r.on_hover_text("Reload pull requests and issues").clicked() {
                     acts.push(Act::RefreshPrs);
+                }
+                let can = st.dest.is_some() && self.branches.iter().any(|b| b.head && !b.remote);
+                let r = ui.add_enabled(can, egui::Button::new(RichText::new(icon::PLUS).size(12.0).color(pal().faint)).frame(false));
+                if r.on_hover_text(format!("Create a pull request from {}", self.branch)).clicked() {
+                    acts.push(Act::NewPr(self.branch.clone()));
                 }
             });
         });
@@ -225,6 +284,77 @@ impl App {
         }
     }
 
+    /// Issue a local branch works on: linked by hand, or named after an open issue ("fix/123-…").
+    pub(super) fn issue_of(&self, branch: &str) -> Option<u64> {
+        let repo = self.repo.as_ref()?.display().to_string();
+        let linked = self.profile().issue_links.get(&repo).and_then(|m| m.get(branch)).copied();
+        let open = |n: &u64| self.prs.as_ref().is_some_and(|s| s.issues.iter().any(|i| i.number == *n));
+        linked.or_else(|| api::branch_issue(branch).filter(open))
+    }
+
+    /// Issues section of the sidebar: open issues, their branches; right-click to start or link a branch.
+    pub(super) fn issues_sidebar(&self, ui: &mut egui::Ui, acts: &mut Vec<Act>) {
+        let Some(st) = self.prs.as_ref().filter(|s| s.dest.is_some()) else { return };
+        ui.add_space(14.0);
+        ui.horizontal(|ui| {
+            ui.add_space(6.0);
+            let title = if st.issues.is_empty() { "ISSUES".into() } else { format!("ISSUES · {}", st.issues.len()) };
+            ui.label(bold(title).size(11.0).color(pal().faint));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let r = ui.add(egui::Button::new(RichText::new(icon::PLUS).size(12.0).color(pal().faint)).frame(false));
+                if r.on_hover_text("New issue").clicked() {
+                    acts.push(Act::NewIssue);
+                }
+            });
+        });
+        ui.add_space(4.0);
+        let current = self.branches.iter().find(|b| b.head && !b.remote).map(|b| b.name.as_str());
+        for i in &st.issues {
+            let branch = self.branches.iter().find(|b| !b.remote && self.issue_of(&b.name) == Some(i.number)).map(|b| b.name.as_str());
+            let pill = match branch {
+                Some(b) => Pill { text: b.rsplit('/').next().unwrap_or(b).into(), fill: pal().hash_pill, fg: pal().accent },
+                None => Pill { text: format!("#{}", i.number), fill: pal().surface_hi, fg: pal().muted },
+            };
+            let linked = branch.map(|b| format!("\nBranch: {b}")).unwrap_or_default();
+            let r = sidebar_row(ui, 0, None, icon::CIRCLE, pal().green, &i.title, false, false, &[pill])
+                .on_hover_text(format!("{}\n#{} · {} · updated {}{linked}\nClick to open, right-click for branches", i.title, i.number, i.author, i.updated));
+            if r.clicked() {
+                ui.ctx().open_url(egui::OpenUrl::new_tab(&i.url));
+            }
+            r.context_menu(|ui| {
+                match branch {
+                    Some(b) => {
+                        if ui.add_enabled(current != Some(b), egui::Button::new(format!("Check out {b}"))).clicked() {
+                            acts.push(git_act(&["switch", b]));
+                            ui.close_menu();
+                        }
+                        if ui.button("Create pull request…").clicked() {
+                            acts.push(Act::NewPr(b.into()));
+                            ui.close_menu();
+                        }
+                    }
+                    None => {
+                        let name = api::issue_branch(i.number, &i.title);
+                        if ui.button(format!("Start branch {name}")).on_hover_text("Create it from the current commit and switch to it").clicked() {
+                            acts.push(git_act(&["switch", "-c", &name]));
+                            ui.close_menu();
+                        }
+                    }
+                }
+                if let Some(c) = current.filter(|c| branch != Some(c)) {
+                    if ui.button(format!("Link to {c}")).on_hover_text("Its pull request will close this issue").clicked() {
+                        acts.push(Act::LinkIssue(c.into(), i.number));
+                        ui.close_menu();
+                    }
+                }
+                if ui.button("Copy link").clicked() {
+                    acts.push(Act::Copy(i.url.clone()));
+                    ui.close_menu();
+                }
+            });
+        }
+    }
+
     fn pr_detail_view(&mut self, ctx: &egui::Context, acts: &mut Vec<Act>) {
         let here = self.prs.as_ref().and_then(|s| s.here.clone());
         let branches: Vec<String> = self.branches.iter().filter(|b| !b.remote).map(|b| b.name.clone()).collect();
@@ -239,17 +369,46 @@ impl App {
                 o.select_file(f);
             }
         }
-        if let Some(rx) = &o.sending {
+        if let Some(rx) = &o.log_rx {
             if let Ok(res) = rx.try_recv() {
-                o.sending = None;
-                msg = Some(res.map(|_| "Review sent".to_string()));
-                if msg.as_ref().is_some_and(|m| m.is_ok()) {
-                    o.review.clear();
+                o.log_rx = None;
+                let tail = res.map(|t| {
+                    let lines: Vec<&str> = t.lines().collect();
+                    lines[lines.len().saturating_sub(LOG_LINES)..].iter().map(|l| l.to_string()).collect()
+                });
+                if let Some((_, slot)) = &mut o.log {
+                    *slot = Some(tail);
                 }
             }
         }
-        let mut close = false;
         let mut reload = false;
+        if let Some((done, rx)) = &o.sending {
+            if let Ok(res) = rx.try_recv() {
+                let done = *done;
+                o.sending = None;
+                if res.is_ok() {
+                    match done {
+                        "Review sent" => o.review.clear(),
+                        "Comment added" => o.composer = None,
+                        "Reply sent" => o.replies.clear(),
+                        "Merged" => {
+                            // Merged: the lists change, and the remote branch may be gone.
+                            acts.push(Act::RefreshPrs);
+                            if here.as_deref().is_some_and(|h| h.eq_ignore_ascii_case(&o.pr.repo)) {
+                                acts.push(Act::GitBg("Fetch", vec!["fetch".into(), "--prune".into()]));
+                            }
+                        }
+                        _ => {}
+                    }
+                    reload = true; // show the new comment, review or state
+                }
+                msg = Some(res.map(|_| done.to_string()));
+            }
+        }
+        let mut close = false;
+        let mut post = None;
+        let mut want_log = None;
+        let mut close_log = false;
         egui::CentralPanel::default().frame(egui::Frame::new().fill(pal().bg).inner_margin(Margin::symmetric(24, 14))).show(ctx, |ui| {
             // Header
             ui.horizontal(|ui| {
@@ -323,7 +482,50 @@ impl App {
                 PrTab::Overview => {
                     egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
                         ui.set_max_width(860.0);
-                        checks_section(ui, d);
+                        match checks_section(ui, d, o.sending.is_none()) {
+                            Some(CheckAct::Log(job, name)) => want_log = Some((job, name)),
+                            Some(CheckAct::Rerun(job)) => post = Some(Post::Rerun(job)),
+                            None => {}
+                        }
+                        if let Some((name, res)) = &o.log {
+                            ui.add_space(10.0);
+                            ui.horizontal(|ui| {
+                                list_title(ui, &format!("LOG · {name}"));
+                                if o.log_rx.is_some() {
+                                    ui.spinner();
+                                }
+                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                    if icon_button(ui, icon::X, false).on_hover_text("Close log").clicked() {
+                                        close_log = true;
+                                    }
+                                });
+                            });
+                            match res {
+                                Some(Ok(lines)) => log_view(ui, lines),
+                                Some(Err(e)) => _ = ui.label(RichText::new(e).color(pal().red)),
+                                None => {}
+                            }
+                        }
+                        if d.state == "open" {
+                            ui.add_space(14.0);
+                            list_title(ui, "MERGE");
+                            ui.horizontal(|ui| {
+                                use api::MergeMethod::*;
+                                let github = o.creds.provider == Provider::GitHub;
+                                for (m, label, tip) in [(Merge, "Merge commit", "Keep every commit and add a merge commit"), (Squash, "Squash", "Combine the commits into one"), (Rebase, "Rebase", "Replay the commits on the base branch")] {
+                                    if (m != Rebase || github) && chip(ui, label, o.merge == m).on_hover_text(tip).clicked() {
+                                        o.merge = m;
+                                    }
+                                }
+                                ui.add_space(8.0);
+                                ui.checkbox(&mut o.delete_branch, "Delete branch").on_hover_text(format!("Delete {} on the host after merging", d.head));
+                                ui.add_space(8.0);
+                                let btn = egui::Button::new(bold("Merge").color(pal().on_accent)).fill(pal().green).corner_radius(6);
+                                if ui.add_enabled(o.sending.is_none(), btn).clicked() {
+                                    post = Some(Post::Merge(o.merge, o.delete_branch));
+                                }
+                            });
+                        }
                         ui.add_space(14.0);
                         list_title(ui, "DESCRIPTION");
                         ui.add_space(4.0);
@@ -357,14 +559,7 @@ impl App {
                                 ui.spinner();
                             }
                             if let Some(kind) = send {
-                                let (c, project, n, body) = (o.creds.clone(), o.project.clone(), o.pr.number, o.review.clone());
-                                let (tx, rx) = mpsc::channel();
-                                let ctx = ui.ctx().clone();
-                                std::thread::spawn(move || {
-                                    let _ = tx.send(api::submit_review(&c, &project, n, kind, &body));
-                                    ctx.request_repaint();
-                                });
-                                o.sending = Some(rx);
+                                post = Some(Post::Review(kind, o.review.clone()));
                             }
                         });
                     });
@@ -387,7 +582,17 @@ impl App {
                             if o.diff.is_empty() {
                                 ui.label(RichText::new("No text diff (binary or too large).").color(pal().muted));
                             } else {
-                                diff_rows(ui, "pr_diff", &o.diff, o.diff_w, None);
+                                let threads: Vec<&api::Thread> = d.threads.iter().filter(|t| t.path == f.path).collect();
+                                let idle = o.sending.is_none();
+                                match commented_diff(ui, &o.diff, o.diff_w, &threads, &mut o.composer, &mut o.replies, idle) {
+                                    Some(Ok((k, body))) => {
+                                        let l = &o.diff[k];
+                                        let at = api::LineRef { path: f.path.clone(), old_path: f.old_path.clone(), old: l.old, new: l.new };
+                                        post = Some(Post::Line(at, d.sha.clone(), body));
+                                    }
+                                    Some(Err((thread, body))) => post = Some(Post::Reply(thread, body)),
+                                    None => {}
+                                }
                             }
                         }
                     });
@@ -397,6 +602,27 @@ impl App {
                 }
             }
         });
+        match post {
+            Some(Post::Review(kind, body)) => o.send(ctx, "Review sent", move |c, p, n| api::submit_review(c, p, n, kind, &body)),
+            Some(Post::Line(at, sha, body)) => o.send(ctx, "Comment added", move |c, p, n| api::comment_line(c, p, n, &sha, &at, &body)),
+            Some(Post::Reply(thread, body)) => o.send(ctx, "Reply sent", move |c, p, n| api::reply(c, p, n, &thread, &body)),
+            Some(Post::Merge(m, delete)) => o.send(ctx, "Merged", move |c, p, n| api::merge_pr(c, p, n, m, delete)),
+            Some(Post::Rerun(job)) => o.send(ctx, "Job restarted", move |c, p, _| api::rerun_job(c, p, job)),
+            None => {}
+        }
+        if close_log {
+            (o.log, o.log_rx) = (None, None);
+        }
+        if let Some((job, name)) = want_log {
+            let (c, project) = (o.creds.clone(), o.project.clone());
+            let (tx, rx) = mpsc::channel();
+            let ctx = ctx.clone();
+            std::thread::spawn(move || {
+                let _ = tx.send(api::job_log(&c, &project, job));
+                ctx.request_repaint();
+            });
+            (o.log, o.log_rx) = (Some((name, None)), Some(rx));
+        }
         if reload {
             o.load(ctx);
         }
@@ -414,6 +640,16 @@ impl App {
     }
 }
 
+/// Status icon of a check; running ones spin.
+fn check_mark(ui: &mut egui::Ui, s: api::CheckState, size: f32) {
+    let (ic, color) = check_icon(s);
+    if s == api::CheckState::Running {
+        ui.add(egui::Spinner::new().size(size).color(color));
+    } else {
+        ui.label(RichText::new(ic).size(size).color(color));
+    }
+}
+
 fn check_icon(s: api::CheckState) -> (&'static str, Color32) {
     match s {
         api::CheckState::Success => (icon::CHECK_CIRCLE, pal().green),
@@ -424,9 +660,17 @@ fn check_icon(s: api::CheckState) -> (&'static str, Color32) {
     }
 }
 
-/// Summary ("2 failed · 5 passed") and one row per check / job; click opens its log in the browser.
-fn checks_section(ui: &mut egui::Ui, d: &api::PrDetail) {
+enum CheckAct {
+    /// Show this job's log (job id, name).
+    Log(u64, String),
+    Rerun(u64),
+}
+
+/// Summary ("2 failed · 5 passed") and one row per check / job; click the name to open it in the browser.
+/// Failed jobs offer their log; finished ones can be re-run.
+fn checks_section(ui: &mut egui::Ui, d: &api::PrDetail, idle: bool) -> Option<CheckAct> {
     use api::CheckState::*;
+    let mut out = None;
     ui.horizontal(|ui| {
         list_title(ui, "CHECKS");
         if let Some(url) = &d.pipeline_url {
@@ -435,7 +679,7 @@ fn checks_section(ui: &mut egui::Ui, d: &api::PrDetail) {
     });
     if d.checks.is_empty() {
         ui.label(RichText::new("No checks reported for the latest commit.").color(pal().faint));
-        return;
+        return None;
     }
     let count = |s| d.checks.iter().filter(|c| c.state == s).count();
     let parts: Vec<String> = [(Failure, "failed"), (Running, "running"), (Pending, "pending"), (Success, "passed"), (Skipped, "skipped")]
@@ -443,15 +687,15 @@ fn checks_section(ui: &mut egui::Ui, d: &api::PrDetail) {
         .filter(|&&(s, _)| count(s) > 0)
         .map(|&(s, w)| format!("{} {w}", count(s)))
         .collect();
-    let (ic, color) = check_icon(if count(Failure) > 0 {
+    let overall = if count(Failure) > 0 {
         Failure
     } else if count(Running) + count(Pending) > 0 {
         Running
     } else {
         Success
-    });
+    };
     ui.horizontal(|ui| {
-        ui.label(RichText::new(ic).size(16.0).color(color));
+        check_mark(ui, overall, 16.0);
         ui.label(bold(parts.join(" · ")).color(pal().text));
     });
     ui.add_space(4.0);
@@ -464,18 +708,141 @@ fn checks_section(ui: &mut egui::Ui, d: &api::PrDetail) {
         Success => 3,
         Skipped => 4,
     });
+    let link = |ui: &mut egui::Ui, text: &str, enabled: bool| ui.add_enabled(enabled, egui::Button::new(RichText::new(text).size(12.0).color(pal().accent)).frame(false)).clicked();
     for c in checks {
-        let (ic, color) = check_icon(c.state);
-        let r = ui
-            .horizontal(|ui| {
-                ui.add_space(4.0);
-                ui.label(RichText::new(ic).size(14.0).color(color));
-                ui.label(RichText::new(&c.name).size(13.0).color(pal().text));
-            })
-            .response
-            .interact(Sense::click());
-        if !c.url.is_empty() && r.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(&c.url).clicked() {
-            ui.ctx().open_url(egui::OpenUrl::new_tab(&c.url));
-        }
+        ui.horizontal(|ui| {
+            ui.add_space(4.0);
+            check_mark(ui, c.state, 14.0);
+            let name = ui.add(egui::Label::new(RichText::new(&c.name).size(13.0).color(pal().text)).sense(Sense::click()));
+            if !c.url.is_empty() && name.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(&c.url).clicked() {
+                ui.ctx().open_url(egui::OpenUrl::new_tab(&c.url));
+            }
+            if let Some(job) = c.job {
+                if c.state == Failure && link(ui, "Log", true) {
+                    out = Some(CheckAct::Log(job, c.name.clone()));
+                }
+                if matches!(c.state, Failure | Success | Skipped) && link(ui, "Re-run", idle) {
+                    out = Some(CheckAct::Rerun(job));
+                }
+            }
+        });
     }
+    out
+}
+
+/// The end of a job log, scrolled to the bottom; error lines in red.
+fn log_view(ui: &mut egui::Ui, lines: &[String]) {
+    egui::Frame::new().fill(pal().surface).stroke(Stroke::new(1.0_f32, pal().border)).corner_radius(6).inner_margin(Margin::same(8)).show(ui, |ui| {
+        let font = FontId::monospace(12.0);
+        let row_h = ui.fonts(|f| f.row_height(&font));
+        egui::ScrollArea::both().id_salt("job_log").max_height(380.0).auto_shrink([false, true]).stick_to_bottom(true).show_rows(ui, row_h, lines.len(), |ui, range| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            for l in &lines[range] {
+                let lower = l.to_ascii_lowercase();
+                let error = l.starts_with("##[error]") || lower.starts_with("error") || lower.contains(" error:");
+                ui.label(RichText::new(l).font(font.clone()).color(if error { pal().red } else { pal().text }));
+            }
+        });
+    });
+}
+
+/// A new line comment (diff line index, text) or a reply (thread id, text).
+type DiffPost = Result<(usize, String), (String, String)>;
+
+/// Is the thread on this diff line? New-side lines match by new number, removed lines by old number.
+fn on_line(t: &api::Thread, l: &DiffLine) -> bool {
+    match (t.new_line, t.old_line) {
+        (Some(n), _) => l.kind != Kind::Del && l.new == Some(n),
+        (None, Some(o)) => l.kind == Kind::Del && l.old == Some(o),
+        _ => false,
+    }
+}
+
+/// A PR file's diff with its line threads under their lines. Click a line to comment on it.
+/// Returns a new comment (diff line index, text) or a reply (thread id, text) to send.
+// shortcut: draws every row (no virtual scrolling); fine for PR patches, which hosts cap at a few thousand lines.
+fn commented_diff(
+    ui: &mut egui::Ui,
+    lines: &[DiffLine],
+    width_chars: usize,
+    threads: &[&api::Thread],
+    composer: &mut Option<(usize, String)>,
+    replies: &mut HashMap<String, String>,
+    idle: bool,
+) -> Option<DiffPost> {
+    let mut out = None;
+    let width = diff_width_px(ui, width_chars);
+    egui::ScrollArea::both().id_salt("pr_diff").auto_shrink(false).show(ui, |ui| {
+        ui.spacing_mut().item_spacing = Vec2::ZERO;
+        // Threads whose line is no longer in the diff.
+        for t in threads.iter().filter(|t| !lines.iter().any(|l| on_line(t, l))) {
+            thread_card(ui, t, "Outdated", replies, idle, &mut out);
+        }
+        for (k, line) in lines.iter().enumerate() {
+            let can = matches!(line.kind, Kind::Add | Kind::Del | Kind::Ctx);
+            let (rect, resp) = ui.allocate_exact_size(vec2(width, 20.0), if can { Sense::click() } else { Sense::hover() });
+            let open = composer.as_ref().is_some_and(|(at, _)| *at == k);
+            if ui.is_rect_visible(rect) {
+                paint_diff_line(ui, rect, line, open, can && resp.hovered());
+            }
+            if can && resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() && !open {
+                *composer = Some((k, String::new()));
+                ui.memory_mut(|m| m.request_focus(Id::new("pr_composer")));
+            }
+            for t in threads.iter().filter(|t| on_line(t, line)) {
+                let n = line.new.or(line.old).unwrap_or(0);
+                thread_card(ui, t, &format!("Line {n}"), replies, idle, &mut out);
+            }
+            if let Some((_, text)) = composer.as_mut().filter(|(at, _)| *at == k) {
+                let (mut send, mut cancel) = (false, false);
+                card(ui, |ui| {
+                    ui.add(egui::TextEdit::multiline(text).id(Id::new("pr_composer")).hint_text("Comment on this line").desired_rows(2).desired_width(f32::INFINITY));
+                    ui.horizontal(|ui| {
+                        send = ui.add_enabled(idle && !text.trim().is_empty(), egui::Button::new("Comment").corner_radius(6)).clicked();
+                        cancel = ui.add(egui::Button::new("Cancel").corner_radius(6)).clicked();
+                    });
+                });
+                if send {
+                    out = Some(Ok((k, text.clone())));
+                }
+                if cancel {
+                    *composer = None;
+                }
+            }
+        }
+    });
+    out
+}
+
+/// Indented box under a diff line.
+fn card(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
+    egui::Frame::new()
+        .fill(pal().surface)
+        .stroke(Stroke::new(1.0_f32, pal().border))
+        .corner_radius(6)
+        .inner_margin(Margin::same(10))
+        .outer_margin(Margin { left: 90, top: 4, bottom: 6, right: 0 })
+        .show(ui, |ui| {
+            ui.set_width(620.0);
+            ui.spacing_mut().item_spacing = vec2(6.0, 4.0);
+            add(ui);
+        });
+}
+
+fn thread_card(ui: &mut egui::Ui, t: &api::Thread, place: &str, replies: &mut HashMap<String, String>, idle: bool, out: &mut Option<DiffPost>) {
+    card(ui, |ui| {
+        ui.label(RichText::new(place).size(11.0).color(pal().faint));
+        for (who, body) in &t.comments {
+            ui.label(bold(who).size(12.5).color(pal().text));
+            ui.label(RichText::new(body).size(13.0).color(pal().text));
+            ui.add_space(4.0);
+        }
+        let draft = replies.entry(t.id.clone()).or_default();
+        ui.horizontal(|ui| {
+            ui.add(egui::TextEdit::singleline(draft).hint_text("Reply").desired_width(520.0));
+            if ui.add_enabled(idle && !draft.trim().is_empty(), egui::Button::new("Reply").corner_radius(6)).clicked() {
+                *out = Some(Err((t.id.clone(), draft.clone())));
+            }
+        });
+    });
 }

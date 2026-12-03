@@ -22,7 +22,8 @@ Claude Code CLI driven in headless mode.
 | `app/chat.rs` | Claude chat panel |
 | `app/dialogs.rs` | Profiles dialog (identity, Claude Code, integrations) and Clone dialog |
 | `app/docs_view.rs` | Docs view: list, pan/zoom graph, Markdown reader |
-| `app/prs_view.rs` | Pull requests: sidebar section (review requested, yours) and one PR in detail: checks, description, files, review |
+| `app/prs_view.rs` | Pull requests and issues: sidebar sections, and one PR in detail: checks, merge, description, files with line comments, review |
+| `app/compose.rs` | Create pull request and New issue dialogs |
 | `app/alerts.rs` | Background check for review requests and approvals; system notifications |
 | `app/create_repo.rs` | Create repository dialog |
 | `app/release.rs` | Create release dialog |
@@ -35,7 +36,7 @@ Claude Code CLI driven in headless mode.
 | `templates.rs` | New repository files (.gitignore per stack, README, bundled licenses in `assets/licenses/`) and creating it |
 | `claude.rs` | Runs `claude -p --output-format stream-json` and turns its events into `Ev`s |
 | `profiles.rs` | Profiles, Claude settings, credential env for git, token storage |
-| `api.rs` | GitHub / GitLab / Bitbucket REST: verify a token, list repositories, create releases and repositories, pull requests (list, detail, checks, reviews) |
+| `api.rs` | GitHub / GitLab / Bitbucket REST: verify a token, list repositories, create releases and repositories, pull requests (list, detail, checks, reviews, line comments, create, merge), issues |
 | `platform.rs` | OS differences: home folder, console-less processes, opening files and terminals, notifications |
 
 ## UI pattern: collect actions, apply afterwards
