@@ -106,8 +106,9 @@ Notifications if none appear.
 **Click a pull request** to open it in the main area:
 
 - **Overview:** branches and state; **checks** (GitHub check runs and commit statuses, or the GitLab
-  pipeline's jobs) with a summary like *1 failed · 2 passed*, failures first, each opening its log in
-  the browser; the rendered description; and **your review**: *Approve*, *Request changes* (GitHub)
+  pipeline's jobs) with a summary like *1 failed · 2 passed*, failures first. Click a check's name to
+  open it in the browser; a failed GitHub Actions or GitLab job has **Log**, which shows the end of its
+  log in the app, and finished jobs have **Re-run** (GitHub needs a token allowed to write Actions); the rendered description; and **your review**: *Approve*, *Request changes* (GitHub)
   or *Comment*, with an optional message.
 - **Merge** (open pull requests): *Merge commit*, *Squash* or *Rebase* (GitHub; GitLab uses the
   project's merge method), and *Delete branch* removes the source branch on the host afterwards

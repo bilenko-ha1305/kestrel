@@ -35,6 +35,12 @@ fn get(c: &Creds, path: &str) -> Result<Value, String> {
 }
 
 fn request(c: &Creds, method: &str, path: &str, body: Option<Value>) -> Result<Value, String> {
+    // DELETE and some PUTs answer 204 with no body.
+    let text = request_text(c, method, path, body)?;
+    if text.trim().is_empty() { Ok(Value::Null) } else { serde_json::from_str(&text).map_err(|e| e.to_string()) }
+}
+
+fn request_text(c: &Creds, method: &str, path: &str, body: Option<Value>) -> Result<String, String> {
     let url = format!("{}{path}", api_base(c));
     let req = ureq::request(method, &url).set("User-Agent", "kestrel").set("Accept", "application/json");
     let req = match c.provider {
@@ -48,11 +54,7 @@ fn request(c: &Creds, method: &str, path: &str, body: Option<Value>) -> Result<V
         None => req.call(),
     };
     match res {
-        Ok(resp) => {
-            // DELETE and some PUTs answer 204 with no body.
-            let text = resp.into_string().map_err(|e| e.to_string())?;
-            if text.trim().is_empty() { Ok(Value::Null) } else { serde_json::from_str(&text).map_err(|e| e.to_string()) }
-        }
+        Ok(resp) => resp.into_string().map_err(|e| e.to_string()),
         Err(ureq::Error::Status(401, _)) | Err(ureq::Error::Status(403, _)) => {
             Err("The token was rejected. Check it and its permissions.".into())
         }
@@ -219,6 +221,8 @@ pub struct Check {
     pub name: String,
     pub state: CheckState,
     pub url: String,
+    /// GitHub Actions or GitLab job id: it has a log and can be re-run.
+    pub job: Option<u64>,
 }
 
 pub struct PrFile {
@@ -340,12 +344,18 @@ pub fn pr_detail(c: &Creds, project: &str, number: u64) -> Result<PrDetail, Stri
             // Checks are best-effort: a token without checks access still shows the rest.
             let mut checks: Vec<Check> = list(get(c, &format!("/repos/{project}/commits/{sha}/check-runs?per_page=100")).map(|v| v["check_runs"].clone()).unwrap_or_default())
                 .iter()
-                .map(|r| Check { name: s(&r["name"]), state: github_check_state(&s(&r["status"]), &s(&r["conclusion"])), url: s(&r["html_url"]) })
+                .map(|r| Check {
+                    name: s(&r["name"]),
+                    state: github_check_state(&s(&r["status"]), &s(&r["conclusion"])),
+                    url: s(&r["html_url"]),
+                    // An Actions check run's id is its job id; other apps' checks have no log here.
+                    job: r["id"].as_u64().filter(|_| r["app"]["slug"] == "github-actions"),
+                })
                 .collect();
             checks.extend(
                 list(get(c, &format!("/repos/{project}/commits/{sha}/status")).map(|v| v["statuses"].clone()).unwrap_or_default())
                     .iter()
-                    .map(|r| Check { name: s(&r["context"]), state: github_check_state(&s(&r["state"]), ""), url: s(&r["target_url"]) }),
+                    .map(|r| Check { name: s(&r["context"]), state: github_check_state(&s(&r["state"]), ""), url: s(&r["target_url"]), job: None }),
             );
             let state = if pr["merged"].as_bool() == Some(true) { "merged".into() } else { s(&pr["state"]) };
             let threads = github_threads(&list(get(c, &format!("/repos/{project}/pulls/{number}/comments?per_page=100")).unwrap_or_default()));
@@ -378,7 +388,7 @@ pub fn pr_detail(c: &Creds, project: &str, number: u64) -> Result<PrDetail, Stri
             let mut checks: Vec<Check> = match pipeline["id"].as_u64() {
                 Some(pid) => list(get(c, &format!("/projects/{id}/pipelines/{pid}/jobs?per_page=100")).unwrap_or_default())
                     .iter()
-                    .map(|j| Check { name: format!("{} · {}", s(&j["stage"]), s(&j["name"])), state: gitlab_job_state(&s(&j["status"])), url: s(&j["web_url"]) })
+                    .map(|j| Check { name: format!("{} · {}", s(&j["stage"]), s(&j["name"])), state: gitlab_job_state(&s(&j["status"])), url: s(&j["web_url"]), job: j["id"].as_u64() })
                     .collect(),
                 None => vec![],
             };
@@ -401,6 +411,55 @@ pub fn pr_detail(c: &Creds, project: &str, number: u64) -> Result<PrDetail, Stri
         }
         Provider::Bitbucket => Err("Bitbucket pull requests aren't supported yet.".into()),
     }
+}
+
+/// A job's log as plain text.
+pub fn job_log(c: &Creds, project: &str, job: u64) -> Result<String, String> {
+    let raw = match c.provider {
+        // Redirects to a signed download; ureq drops the Authorization header when following it.
+        Provider::GitHub => request_text(c, "GET", &format!("/repos/{project}/actions/jobs/{job}/logs"), None)?,
+        Provider::GitLab => request_text(c, "GET", &format!("/projects/{}/jobs/{job}/trace", enc(project)), None)?,
+        Provider::Bitbucket => return Err("Bitbucket pipelines aren't supported yet.".into()),
+    };
+    Ok(clean_log(&raw))
+}
+
+/// Runs a finished job again.
+pub fn rerun_job(c: &Creds, project: &str, job: u64) -> Result<(), String> {
+    match c.provider {
+        Provider::GitHub => request(c, "POST", &format!("/repos/{project}/actions/jobs/{job}/rerun"), None).map(|_| ()),
+        Provider::GitLab => request(c, "POST", &format!("/projects/{}/jobs/{job}/retry", enc(project)), None).map(|_| ()),
+        Provider::Bitbucket => Err("Bitbucket pipelines aren't supported yet.".into()),
+    }
+}
+
+/// Drops terminal colors, GitLab's section markers (text before a `\r`) and GitHub's line timestamps.
+fn clean_log(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for line in raw.lines() {
+        let line = line.rsplit('\r').next().unwrap_or(line);
+        let mut chars = line.chars().peekable();
+        let mut clean = String::new();
+        while let Some(ch) = chars.next() {
+            if ch == '\x1b' {
+                // ESC [ params final-letter
+                if chars.next_if_eq(&'[').is_some() {
+                    while chars.next().is_some_and(|c| !c.is_ascii_alphabetic()) {}
+                }
+            } else {
+                clean.push(ch);
+            }
+        }
+        // "2026-12-03T10:00:00.1234567Z message"
+        let stamped = clean.len() > 20 && clean.as_bytes()[4] == b'-' && clean.as_bytes()[10] == b'T';
+        let text = match clean.split_once("Z ").filter(|(t, _)| stamped && t.len() < 32) {
+            Some((_, rest)) => rest,
+            None => &clean,
+        };
+        out.push_str(text);
+        out.push('\n');
+    }
+    out
 }
 
 /// Approve, request changes (GitHub only) or comment, with an optional message.
@@ -831,6 +890,14 @@ mod tests {
         assert!(super::issue_branch(1, &"a ".repeat(60)).len() <= "fix/1-".len() + 40);
         let b = super::branch_issue;
         assert_eq!([b("fix/123-crash"), b("123-crash"), b("feature/45"), b("main"), b("v2"), b("2024"), b("fix/12a")], [Some(123), Some(123), Some(45), None, None, None, None]);
+    }
+
+    #[test]
+    fn logs_lose_colors_sections_and_timestamps() {
+        let gh = "2026-12-03T10:00:00.1234567Z ##[group]Run cargo test\n2026-12-03T10:00:01.0000000Z \x1b[31merror\x1b[0m: failed\n";
+        assert_eq!(super::clean_log(gh), "##[group]Run cargo test\nerror: failed\n");
+        let gl = "\x1b[0Ksection_start:1700000000:step_script\r\x1b[0K\x1b[32;1m$ make\x1b[0;m\nplain\n";
+        assert_eq!(super::clean_log(gl), "$ make\nplain\n");
     }
 
     #[test]

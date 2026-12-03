@@ -53,6 +53,9 @@ struct OpenPr {
     replies: HashMap<String, String>,
     merge: api::MergeMethod,
     delete_branch: bool,
+    /// Job log shown under the checks: job name, and its last lines once loaded.
+    log: Option<(String, Option<LogLines>)>,
+    log_rx: Option<mpsc::Receiver<Result<String, String>>>,
 }
 
 /// Something to send to the host, picked while drawing.
@@ -61,7 +64,13 @@ enum Post {
     Line(api::LineRef, [String; 3], String),
     Reply(String, String),
     Merge(api::MergeMethod, bool),
+    Rerun(u64),
 }
+
+type LogLines = Result<Vec<String>, String>;
+
+/// Lines of a job log kept for display (the end is where failures are).
+const LOG_LINES: usize = 5000;
 
 impl OpenPr {
     fn load(&mut self, ctx: &egui::Context) {
@@ -183,6 +192,8 @@ impl App {
             replies: HashMap::new(),
             merge: api::MergeMethod::Merge,
             delete_branch: true,
+            log: None,
+            log_rx: None,
         };
         o.load(ctx);
         if let Some(st) = &mut self.prs {
@@ -358,6 +369,18 @@ impl App {
                 o.select_file(f);
             }
         }
+        if let Some(rx) = &o.log_rx {
+            if let Ok(res) = rx.try_recv() {
+                o.log_rx = None;
+                let tail = res.map(|t| {
+                    let lines: Vec<&str> = t.lines().collect();
+                    lines[lines.len().saturating_sub(LOG_LINES)..].iter().map(|l| l.to_string()).collect()
+                });
+                if let Some((_, slot)) = &mut o.log {
+                    *slot = Some(tail);
+                }
+            }
+        }
         let mut reload = false;
         if let Some((done, rx)) = &o.sending {
             if let Ok(res) = rx.try_recv() {
@@ -368,13 +391,14 @@ impl App {
                         "Review sent" => o.review.clear(),
                         "Comment added" => o.composer = None,
                         "Reply sent" => o.replies.clear(),
-                        _ => {
+                        "Merged" => {
                             // Merged: the lists change, and the remote branch may be gone.
                             acts.push(Act::RefreshPrs);
                             if here.as_deref().is_some_and(|h| h.eq_ignore_ascii_case(&o.pr.repo)) {
                                 acts.push(Act::GitBg("Fetch", vec!["fetch".into(), "--prune".into()]));
                             }
                         }
+                        _ => {}
                     }
                     reload = true; // show the new comment, review or state
                 }
@@ -383,6 +407,8 @@ impl App {
         }
         let mut close = false;
         let mut post = None;
+        let mut want_log = None;
+        let mut close_log = false;
         egui::CentralPanel::default().frame(egui::Frame::new().fill(pal().bg).inner_margin(Margin::symmetric(24, 14))).show(ctx, |ui| {
             // Header
             ui.horizontal(|ui| {
@@ -456,7 +482,30 @@ impl App {
                 PrTab::Overview => {
                     egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
                         ui.set_max_width(860.0);
-                        checks_section(ui, d);
+                        match checks_section(ui, d, o.sending.is_none()) {
+                            Some(CheckAct::Log(job, name)) => want_log = Some((job, name)),
+                            Some(CheckAct::Rerun(job)) => post = Some(Post::Rerun(job)),
+                            None => {}
+                        }
+                        if let Some((name, res)) = &o.log {
+                            ui.add_space(10.0);
+                            ui.horizontal(|ui| {
+                                list_title(ui, &format!("LOG · {name}"));
+                                if o.log_rx.is_some() {
+                                    ui.spinner();
+                                }
+                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                    if icon_button(ui, icon::X, false).on_hover_text("Close log").clicked() {
+                                        close_log = true;
+                                    }
+                                });
+                            });
+                            match res {
+                                Some(Ok(lines)) => log_view(ui, lines),
+                                Some(Err(e)) => _ = ui.label(RichText::new(e).color(pal().red)),
+                                None => {}
+                            }
+                        }
                         if d.state == "open" {
                             ui.add_space(14.0);
                             list_title(ui, "MERGE");
@@ -558,7 +607,21 @@ impl App {
             Some(Post::Line(at, sha, body)) => o.send(ctx, "Comment added", move |c, p, n| api::comment_line(c, p, n, &sha, &at, &body)),
             Some(Post::Reply(thread, body)) => o.send(ctx, "Reply sent", move |c, p, n| api::reply(c, p, n, &thread, &body)),
             Some(Post::Merge(m, delete)) => o.send(ctx, "Merged", move |c, p, n| api::merge_pr(c, p, n, m, delete)),
+            Some(Post::Rerun(job)) => o.send(ctx, "Job restarted", move |c, p, _| api::rerun_job(c, p, job)),
             None => {}
+        }
+        if close_log {
+            (o.log, o.log_rx) = (None, None);
+        }
+        if let Some((job, name)) = want_log {
+            let (c, project) = (o.creds.clone(), o.project.clone());
+            let (tx, rx) = mpsc::channel();
+            let ctx = ctx.clone();
+            std::thread::spawn(move || {
+                let _ = tx.send(api::job_log(&c, &project, job));
+                ctx.request_repaint();
+            });
+            (o.log, o.log_rx) = (Some((name, None)), Some(rx));
         }
         if reload {
             o.load(ctx);
@@ -577,6 +640,16 @@ impl App {
     }
 }
 
+/// Status icon of a check; running ones spin.
+fn check_mark(ui: &mut egui::Ui, s: api::CheckState, size: f32) {
+    let (ic, color) = check_icon(s);
+    if s == api::CheckState::Running {
+        ui.add(egui::Spinner::new().size(size).color(color));
+    } else {
+        ui.label(RichText::new(ic).size(size).color(color));
+    }
+}
+
 fn check_icon(s: api::CheckState) -> (&'static str, Color32) {
     match s {
         api::CheckState::Success => (icon::CHECK_CIRCLE, pal().green),
@@ -587,9 +660,17 @@ fn check_icon(s: api::CheckState) -> (&'static str, Color32) {
     }
 }
 
-/// Summary ("2 failed · 5 passed") and one row per check / job; click opens its log in the browser.
-fn checks_section(ui: &mut egui::Ui, d: &api::PrDetail) {
+enum CheckAct {
+    /// Show this job's log (job id, name).
+    Log(u64, String),
+    Rerun(u64),
+}
+
+/// Summary ("2 failed · 5 passed") and one row per check / job; click the name to open it in the browser.
+/// Failed jobs offer their log; finished ones can be re-run.
+fn checks_section(ui: &mut egui::Ui, d: &api::PrDetail, idle: bool) -> Option<CheckAct> {
     use api::CheckState::*;
+    let mut out = None;
     ui.horizontal(|ui| {
         list_title(ui, "CHECKS");
         if let Some(url) = &d.pipeline_url {
@@ -598,7 +679,7 @@ fn checks_section(ui: &mut egui::Ui, d: &api::PrDetail) {
     });
     if d.checks.is_empty() {
         ui.label(RichText::new("No checks reported for the latest commit.").color(pal().faint));
-        return;
+        return None;
     }
     let count = |s| d.checks.iter().filter(|c| c.state == s).count();
     let parts: Vec<String> = [(Failure, "failed"), (Running, "running"), (Pending, "pending"), (Success, "passed"), (Skipped, "skipped")]
@@ -606,15 +687,15 @@ fn checks_section(ui: &mut egui::Ui, d: &api::PrDetail) {
         .filter(|&&(s, _)| count(s) > 0)
         .map(|&(s, w)| format!("{} {w}", count(s)))
         .collect();
-    let (ic, color) = check_icon(if count(Failure) > 0 {
+    let overall = if count(Failure) > 0 {
         Failure
     } else if count(Running) + count(Pending) > 0 {
         Running
     } else {
         Success
-    });
+    };
     ui.horizontal(|ui| {
-        ui.label(RichText::new(ic).size(16.0).color(color));
+        check_mark(ui, overall, 16.0);
         ui.label(bold(parts.join(" · ")).color(pal().text));
     });
     ui.add_space(4.0);
@@ -627,20 +708,42 @@ fn checks_section(ui: &mut egui::Ui, d: &api::PrDetail) {
         Success => 3,
         Skipped => 4,
     });
+    let link = |ui: &mut egui::Ui, text: &str, enabled: bool| ui.add_enabled(enabled, egui::Button::new(RichText::new(text).size(12.0).color(pal().accent)).frame(false)).clicked();
     for c in checks {
-        let (ic, color) = check_icon(c.state);
-        let r = ui
-            .horizontal(|ui| {
-                ui.add_space(4.0);
-                ui.label(RichText::new(ic).size(14.0).color(color));
-                ui.label(RichText::new(&c.name).size(13.0).color(pal().text));
-            })
-            .response
-            .interact(Sense::click());
-        if !c.url.is_empty() && r.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(&c.url).clicked() {
-            ui.ctx().open_url(egui::OpenUrl::new_tab(&c.url));
-        }
+        ui.horizontal(|ui| {
+            ui.add_space(4.0);
+            check_mark(ui, c.state, 14.0);
+            let name = ui.add(egui::Label::new(RichText::new(&c.name).size(13.0).color(pal().text)).sense(Sense::click()));
+            if !c.url.is_empty() && name.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(&c.url).clicked() {
+                ui.ctx().open_url(egui::OpenUrl::new_tab(&c.url));
+            }
+            if let Some(job) = c.job {
+                if c.state == Failure && link(ui, "Log", true) {
+                    out = Some(CheckAct::Log(job, c.name.clone()));
+                }
+                if matches!(c.state, Failure | Success | Skipped) && link(ui, "Re-run", idle) {
+                    out = Some(CheckAct::Rerun(job));
+                }
+            }
+        });
     }
+    out
+}
+
+/// The end of a job log, scrolled to the bottom; error lines in red.
+fn log_view(ui: &mut egui::Ui, lines: &[String]) {
+    egui::Frame::new().fill(pal().surface).stroke(Stroke::new(1.0_f32, pal().border)).corner_radius(6).inner_margin(Margin::same(8)).show(ui, |ui| {
+        let font = FontId::monospace(12.0);
+        let row_h = ui.fonts(|f| f.row_height(&font));
+        egui::ScrollArea::both().id_salt("job_log").max_height(380.0).auto_shrink([false, true]).stick_to_bottom(true).show_rows(ui, row_h, lines.len(), |ui, range| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            for l in &lines[range] {
+                let lower = l.to_ascii_lowercase();
+                let error = l.starts_with("##[error]") || lower.starts_with("error") || lower.contains(" error:");
+                ui.label(RichText::new(l).font(font.clone()).color(if error { pal().red } else { pal().text }));
+            }
+        });
+    });
 }
 
 /// A new line comment (diff line index, text) or a reply (thread id, text).
