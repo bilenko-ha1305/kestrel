@@ -17,59 +17,90 @@ impl<'a> Tree<'a> {
     }
 }
 
-pub(super) fn branch_row(ui: &mut egui::Ui, b: &Branch, label: &str, depth: usize, selected: bool, repo_name: &str, acts: &mut Vec<Act>) {
-    let arrows = {
-        let mut s = String::new();
-        if b.ahead > 0 {
-            s += &format!("{}{}", icon::ARROW_UP, b.ahead);
+/// `main` / `master`, local or on a remote: always listed first.
+fn is_main(b: &Branch) -> bool {
+    let name = if b.remote { b.name.split_once('/').map_or(b.name.as_str(), |x| x.1) } else { &b.name };
+    name == "main" || name == "master"
+}
+
+impl App {
+    pub(super) fn branch_row(&self, ui: &mut egui::Ui, b: &Branch, label: &str, depth: usize, acts: &mut Vec<Act>) {
+        let selected = self.selected_ref.as_deref() == Some(b.name.as_str());
+        let repo_name = self.repo.as_ref().and_then(|r| r.file_name()).map(|n| n.to_string_lossy()).unwrap_or_default();
+        let pinned = !b.remote && self.pins().contains(&b.name);
+        let arrows = {
+            let mut s = String::new();
+            if b.ahead > 0 {
+                s += &format!("{}{}", icon::ARROW_UP, b.ahead);
+            }
+            if b.behind > 0 {
+                s += &format!("{}{}", icon::ARROW_DOWN, b.behind);
+            }
+            s
+        };
+        let mut pills = vec![];
+        if b.head {
+            let text = if arrows.is_empty() { "HEAD".to_string() } else { format!("HEAD  {arrows}") };
+            pills.push(Pill { text, fill: pal().surface_hi, fg: pal().text });
+        } else if !arrows.is_empty() {
+            pills.push(Pill { text: arrows, fill: pal().surface_hi, fg: pal().muted });
         }
-        if b.behind > 0 {
-            s += &format!("{}{}", icon::ARROW_DOWN, b.behind);
+        if b.merged {
+            pills.push(Pill { text: "merged".into(), fill: pal().merged_bg, fg: pal().merged_fg });
         }
-        s
-    };
-    let mut pills = vec![];
-    if b.head {
-        let text = if arrows.is_empty() { "HEAD".to_string() } else { format!("HEAD  {arrows}") };
-        pills.push(Pill { text, fill: pal().surface_hi, fg: pal().text });
-    } else if !arrows.is_empty() {
-        pills.push(Pill { text: arrows, fill: pal().surface_hi, fg: pal().muted });
-    }
-    if b.merged {
-        pills.push(Pill { text: "merged".into(), fill: pal().merged_bg, fg: pal().merged_fg });
-    }
-    let r = sidebar_row(ui, depth, None, icon::GIT_BRANCH, pal().faint, label, b.head, selected, &pills)
-        .on_hover_text(format!("{}\nClick to show, double-click to check out", b.name));
-    // `git switch origin/foo` would detach; `git switch foo` creates a tracking branch.
-    let local_name = if b.remote { b.name.split_once('/').map(|x| x.1).unwrap_or(&b.name) } else { &b.name };
-    if r.double_clicked() && !b.head {
-        acts.push(git_act(&["switch", local_name]));
-    } else if r.clicked() {
-        acts.push(Act::SelectRef(b.name.clone()));
-    }
-    r.context_menu(|ui| {
-        if ui.add_enabled(!b.head, egui::Button::new("Checkout")).clicked() {
+        let ic = if pinned { icon::PUSH_PIN } else { icon::GIT_BRANCH };
+        let r = sidebar_row(ui, depth, None, ic, if pinned { pal().accent } else { pal().faint }, label, b.head, selected, &pills)
+            .on_hover_text(format!("{}\nClick to show, double-click to check out", b.name));
+        // `git switch origin/foo` would detach; `git switch foo` creates a tracking branch.
+        let local_name = if b.remote { b.name.split_once('/').map(|x| x.1).unwrap_or(&b.name) } else { &b.name };
+        if r.double_clicked() && !b.head {
             acts.push(git_act(&["switch", local_name]));
-            ui.close_menu();
+        } else if r.clicked() {
+            acts.push(Act::SelectRef(b.name.clone()));
         }
-        if ui.add_enabled(!b.head, egui::Button::new("Merge into current branch")).clicked() {
-            acts.push(git_act(&["merge", "--no-edit", &b.name]));
-            ui.close_menu();
-        }
-        if ui.add_enabled(!b.head, egui::Button::new("New worktree")).on_hover_text(format!("Checks it out in ../{repo_name}-…, next to this repository")).clicked() {
-            let dir = format!("../{repo_name}-{}", local_name.replace('/', "-"));
-            acts.push(git_act(&["worktree", "add", &dir, local_name]));
-            ui.close_menu();
-        }
-        if !b.remote && ui.add_enabled(!b.head, egui::Button::new("Delete (safe)")).clicked() {
-            acts.push(git_act(&["branch", "-d", &b.name]));
-            ui.close_menu();
-        }
-        if ui.button("Copy name").clicked() {
-            acts.push(Act::Copy(b.name.clone()));
-            ui.close_menu();
-        }
-    });
+        r.context_menu(|ui| {
+            if ui.add_enabled(!b.head, egui::Button::new("Checkout")).clicked() {
+                acts.push(git_act(&["switch", local_name]));
+                ui.close_menu();
+            }
+            if ui.add_enabled(!b.head, egui::Button::new("Merge into current branch")).clicked() {
+                acts.push(git_act(&["merge", "--no-edit", &b.name]));
+                ui.close_menu();
+            }
+            if ui.add_enabled(!b.head, egui::Button::new("New worktree")).on_hover_text(format!("Checks it out in ../{repo_name}-…, next to this repository")).clicked() {
+                let dir = format!("../{repo_name}-{}", local_name.replace('/', "-"));
+                acts.push(git_act(&["worktree", "add", &dir, local_name]));
+                ui.close_menu();
+            }
+            if !b.remote && ui.button(if pinned { "Unpin" } else { "Pin" }).on_hover_text("Pinned branches are listed at the top and never deleted by branch cleanup").clicked() {
+                acts.push(Act::TogglePin(b.name.clone()));
+                ui.close_menu();
+            }
+            if !b.remote && ui.add_enabled(!b.head, egui::Button::new("Delete (safe)")).clicked() {
+                acts.push(git_act(&["branch", "-d", &b.name]));
+                ui.close_menu();
+            }
+            // shortcut: assumes remote names have no '/', fine for origin/upstream-style names.
+            if let Some((remote, name)) = b.name.split_once('/').filter(|_| b.remote) {
+                if ui.button(format!("Delete from {remote}…")).clicked() {
+                    ui.close_menu();
+                    let sure = rfd::MessageDialog::new()
+                        .set_level(rfd::MessageLevel::Warning)
+                        .set_title("Delete remote branch")
+                        .set_description(format!("Delete \"{name}\" from {remote}? This removes it for everyone."))
+                        .set_buttons(rfd::MessageButtons::OkCancel)
+                        .show();
+                    if sure == rfd::MessageDialogResult::Ok {
+                        acts.push(Act::GitBg("Delete remote branch", vec!["push".into(), remote.into(), "--delete".into(), name.into()]));
+                    }
+                }
+            }
+            if ui.button("Copy name").clicked() {
+                acts.push(Act::Copy(b.name.clone()));
+                ui.close_menu();
+            }
+        });
+    }
 }
 
 pub(super) struct Pill {
@@ -158,8 +189,16 @@ impl App {
                     ui.spacing_mut().item_spacing.y = 0.0;
 
                     section_title(ui, "LOCAL BRANCHES");
+                    // main / master first, then pinned branches, then the rest as a tree.
+                    let pins = self.pins();
+                    let top = |b: &&Branch| !b.remote && (is_main(b) || pins.contains(&b.name));
+                    let mut first: Vec<&Branch> = self.branches.iter().filter(top).collect();
+                    first.sort_by_key(|b| !is_main(b));
+                    for b in first {
+                        self.branch_row(ui, b, &b.name, 0, acts);
+                    }
                     let mut local = Tree::default();
-                    for b in self.branches.iter().filter(|b| !b.remote) {
+                    for b in self.branches.iter().filter(|b| !b.remote && !top(b)) {
                         local.insert(&b.name.split('/').collect::<Vec<_>>(), b);
                     }
                     self.tree_ui(ui, &local, "local", 0, acts);
@@ -361,11 +400,10 @@ impl App {
     }
 
     pub(super) fn tree_ui(&self, ui: &mut egui::Ui, t: &Tree, key: &str, depth: usize, acts: &mut Vec<Act>) {
-        for (seg, node) in &t.kids {
-            if let Some(b) = node.leaf {
-                let repo_name = self.repo.as_ref().and_then(|r| r.file_name()).map(|n| n.to_string_lossy()).unwrap_or_default();
-                branch_row(ui, b, seg, depth, self.selected_ref.as_deref() == Some(b.name.as_str()), &repo_name, acts);
-            }
+        let mut leaves: Vec<(&str, &Branch)> = t.kids.iter().filter_map(|(seg, n)| Some((*seg, n.leaf?))).collect();
+        leaves.sort_by_key(|(_, b)| !is_main(b)); // stable: the rest stays alphabetical
+        for (seg, b) in leaves {
+            self.branch_row(ui, b, seg, depth, acts);
         }
         for (seg, node) in &t.kids {
             if node.kids.is_empty() {

@@ -93,6 +93,9 @@ pub struct Profile {
     /// Pull request events already notified ("review <url>", "approved <url>"); None until the first check.
     #[serde(default)]
     pub notified: Option<Vec<String>>,
+    /// Pinned local branches per repository path: listed first, never auto-deleted.
+    #[serde(default)]
+    pub pinned: BTreeMap<String, Vec<String>>,
 }
 
 /// Delete local branches with no new commits for `days` (merged ones only).
@@ -167,6 +170,7 @@ impl Profile {
             claude: ClaudeSettings::default(),
             cleanup: BranchCleanup::default(),
             notified: None,
+            pinned: BTreeMap::new(),
         }
     }
 
@@ -256,6 +260,10 @@ pub struct Store {
     /// "light", "dark", or empty to follow the system.
     #[serde(default)]
     pub theme: String,
+    /// Also write the active profile's identity to the global git config (`git config --global`),
+    /// so other tools and terminals commit as that profile.
+    #[serde(default)]
+    pub system_identity: bool,
 }
 
 fn entry(profile_id: &str, p: Provider) -> Result<keyring::Entry, String> {

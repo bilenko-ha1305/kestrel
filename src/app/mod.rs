@@ -154,6 +154,8 @@ enum Act {
     NewChat,
     GenMsg,
     ToggleFolder(String),
+    /// Pin / unpin a local branch of the open repository.
+    TogglePin(String),
     ToggleSidebar,
     ToggleCommitBody,
     ToggleChat,
@@ -359,6 +361,11 @@ impl App {
     fn profile(&self) -> &Profile {
         &self.store.profiles[self.active_idx()]
     }
+    /// Pinned branches of the open repository.
+    fn pins(&self) -> &[String] {
+        self.repo.as_ref().and_then(|r| self.profile().pinned.get(&r.display().to_string())).map_or(&[], |v| v.as_slice())
+    }
+
     fn profile_mut(&mut self) -> &mut Profile {
         let i = self.active_idx();
         &mut self.store.profiles[i]
@@ -369,6 +376,17 @@ impl App {
         let p = self.profile().clone();
         self.tokens = p.accounts.keys().filter_map(|&pr| profiles::token(&p.id, pr).map(|t| (pr, t))).collect();
         git::set_profile_env(p.git_env(&self.tokens));
+        if self.store.system_identity {
+            let home = crate::platform::home();
+            for (key, value) in [("user.name", p.git_name.trim()), ("user.email", p.git_email.trim())] {
+                let current = git::run(&home, &["config", "--global", key]).unwrap_or_default();
+                if !value.is_empty() && current.trim() != value {
+                    if let Err(e) = git::run(&home, &["config", "--global", key, value]) {
+                        self.err(format!("Could not set the system git {key}: {e}"));
+                    }
+                }
+            }
+        }
     }
 
     fn activate_profile(&mut self, id: &str) {
@@ -512,7 +530,8 @@ impl App {
         if !c.enabled && !manual {
             return;
         }
-        let keep: Vec<&str> = self.worktrees.iter().filter_map(|w| w.branch.as_deref()).collect();
+        let pins = self.pins();
+        let keep: Vec<&str> = self.worktrees.iter().filter_map(|w| w.branch.as_deref()).chain(pins.iter().map(String::as_str)).collect();
         let stale = git::stale_branches(&repo, c.days, &keep);
         let (deleted, kept): (Vec<String>, Vec<String>) = stale.into_iter().partition(|b| git::run(&repo, &["branch", "-d", b]).is_ok());
         let kept_note = if kept.is_empty() { String::new() } else { format!(" ({} not merged, kept)", kept.len()) };
@@ -958,6 +977,14 @@ impl App {
             Act::ToggleFolder(k) => {
                 if !self.collapsed.remove(&k) {
                     self.collapsed.insert(k);
+                }
+            }
+            Act::TogglePin(b) => {
+                let Some(repo) = self.repo.as_ref().map(|r| r.display().to_string()) else { return };
+                let pins = self.profile_mut().pinned.entry(repo).or_default();
+                match pins.iter().position(|p| *p == b) {
+                    Some(i) => _ = pins.remove(i),
+                    None => pins.push(b),
                 }
             }
             Act::ToggleSidebar => self.sidebar_open = !self.sidebar_open,

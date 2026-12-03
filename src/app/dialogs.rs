@@ -191,6 +191,9 @@ impl App {
             });
             ui.label(RichText::new("Leave empty to use your git config.").size(11.5).color(pal().faint));
         }
+        ui.add_space(4.0);
+        ui.checkbox(&mut self.store.system_identity, "Use the active profile system-wide")
+            .on_hover_text("Switching profiles also sets user.name and user.email in your global git config (~/.gitconfig), so terminals and other apps commit as that profile too. Applies to all profiles.");
         ui.add_space(12.0);
         self.claude_card(ui, i, d);
         ui.add_space(12.0);

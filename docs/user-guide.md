@@ -66,8 +66,12 @@ their own within a few seconds, and right away when you switch back to the windo
   its changes open in the bottom panel.
 - **Right-click a commit** to copy its hash, check it out (detached), cherry-pick it onto the current
   branch, revert it, or have Claude explain it. The commit header in the bottom panel has **Explain** too.
+- `main` / `master` is always listed first. **Pin** a local branch (right-click) to keep it at the top
+  too, under `main`; pins are per repository and protect the branch from branch cleanup.
 - **Right-click a branch** to check it out, merge it, delete it (only if merged), copy its name, or
   check it out in a **New worktree** (a folder next to the repository, `../<repo>-<branch>`).
+  On a remote branch, **Delete from origin…** deletes it on the server (`git push origin --delete`)
+  after you confirm.
 - **Worktrees** in the sidebar lists every working tree of the repository, the one open in this tab in
   bold. Click one to jump to its branch, double-click to open it in its own tab. Right-click to open it,
   reveal it in the file manager, copy its path, or remove it (git refuses if it has uncommitted changes).
@@ -132,6 +136,9 @@ profile switcher. Each profile has:
 
 - **Its own open repositories.** Switching profiles switches the repo tabs.
 - **A commit identity** (name and email). Leave empty to use your git config.
+  **Use the active profile system-wide** (off by default, applies to all profiles) also writes it to
+  your global git config (`~/.gitconfig`) whenever you switch profiles, so terminals and other apps
+  commit as that profile too. Empty fields leave the global value alone.
 - **Claude Code settings:** a config folder (`CLAUDE_CONFIG_DIR`) with its own sign-in, settings, MCP
   servers and chat history, plus a default model and permission mode. **Sign in…** opens a terminal
   for `claude auth login`. Leave the folder empty to use your normal Claude Code setup.
@@ -144,7 +151,7 @@ Tokens never reach Claude: it only gets the profile's commit identity and config
 
 **Branch cleanup** (off by default) deletes local branches with no commits for a set number of days
 (90 by default) each time a repository opens; **Clean up now** runs it once. Only merged branches are
-deleted (`git branch -d`). The current branch, branches checked out in worktrees, and `main`,
+deleted (`git branch -d`). The current branch, pinned branches, branches checked out in worktrees, and `main`,
 `master`, `develop`, `dev` and `trunk` are always kept. A toast lists what was deleted.
 
 **Export…** (bottom of the profile) saves it as a `.kestrel-profile.json` file; **Import profile…** (under
