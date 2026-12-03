@@ -6,7 +6,7 @@ pub(super) fn parse_diff(s: &str) -> Vec<DiffLine> {
     let (mut old, mut new) = (0u32, 0u32);
     let mut in_hunk = false;
     let mut out = vec![];
-    for l in s.lines().take(50_000) {
+    for (raw, l) in s.lines().take(50_000).enumerate() {
         let l = l.replace('\t', "    ");
         if l.starts_with("@@") {
             let mut parts = l.split_whitespace().skip(1);
@@ -14,7 +14,7 @@ pub(super) fn parse_diff(s: &str) -> Vec<DiffLine> {
             old = start(parts.next());
             new = start(parts.next());
             in_hunk = true;
-            out.push(DiffLine { kind: Kind::Hunk, old: None, new: None, text: l });
+            out.push(DiffLine { kind: Kind::Hunk, old: None, new: None, text: l, raw });
             continue;
         }
         if in_hunk {
@@ -32,13 +32,13 @@ pub(super) fn parse_diff(s: &str) -> Vec<DiffLine> {
                 old += o.is_some() as u32;
                 new += n.is_some() as u32;
                 let text = if kind == Kind::Meta { l } else { l.get(1..).unwrap_or("").to_string() };
-                out.push(DiffLine { kind, old: o, new: n, text });
+                out.push(DiffLine { kind, old: o, new: n, text, raw });
                 continue;
             }
         }
         let skip = ["diff --git", "index ", "--- ", "+++ "];
         if !skip.iter().any(|p| l.starts_with(p)) {
-            out.push(DiffLine { kind: Kind::Meta, old: None, new: None, text: l });
+            out.push(DiffLine { kind: Kind::Meta, old: None, new: None, text: l, raw });
         }
     }
     out
@@ -269,6 +269,19 @@ impl App {
                     egui::Frame::new().fill(pal().hash_pill).corner_radius(9).inner_margin(Margin::symmetric(8, 2)).show(ui, |ui| {
                         ui.label(RichText::new(tag).monospace().size(11.5).color(pal().accent));
                     });
+                    let n = self.diff_sel.len();
+                    if n > 0 {
+                        ui.add_space(8.0);
+                        let lines = format!("{n} line{}", if n == 1 { "" } else { "s" });
+                        for &(label, discard) in line_actions(src) {
+                            if ui.add(egui::Button::new(format!("{label} {lines}")).corner_radius(6)).clicked() && (!discard || confirm_discard(&lines)) {
+                                acts.push(Act::Patch { lines: self.diff_sel.clone(), discard });
+                            }
+                        }
+                        if ui.add(egui::Button::new(RichText::new("Clear").color(pal().accent)).frame(false)).clicked() {
+                            acts.push(Act::ClearLines);
+                        }
+                    }
                 });
             });
         });
@@ -285,8 +298,29 @@ impl App {
             ui.label(RichText::new("   No changes to show").color(pal().muted));
             return;
         }
-        diff_rows(ui, "diff", &self.diff, self.diff_width);
+        let edit = (!matches!(src, DiffSource::Commit { .. }) && self.diff_source == Some(src.clone())).then(|| (&self.diff_sel, line_actions(src), acts));
+        diff_rows(ui, "diff", &self.diff, self.diff_width, edit);
     }
+}
+
+/// What the chosen lines of a diff can do: (button label, is a discard). Nothing for commits.
+fn line_actions(src: &DiffSource) -> &'static [(&'static str, bool)] {
+    match src {
+        DiffSource::Unstaged { untracked: false, .. } => &[("Stage", false), ("Discard", true)],
+        DiffSource::Unstaged { untracked: true, .. } => &[("Stage", false)],
+        DiffSource::Staged(_) => &[("Unstage", false)],
+        DiffSource::Commit { .. } => &[],
+    }
+}
+
+fn confirm_discard(what: &str) -> bool {
+    rfd::MessageDialog::new()
+        .set_level(rfd::MessageLevel::Warning)
+        .set_title("Discard changes")
+        .set_description(format!("Discard {what} from the working tree? This can't be undone."))
+        .set_buttons(rfd::MessageButtons::OkCancel)
+        .show()
+        == rfd::MessageDialogResult::Ok
 }
 
 /// Widest line of a diff, in characters (for the horizontal scroll range).
@@ -294,8 +328,12 @@ pub(super) fn diff_width(lines: &[DiffLine]) -> usize {
     lines.iter().map(|l| l.text.chars().count()).max().unwrap_or(0)
 }
 
-/// Scrollable unified diff with old/new line numbers.
-pub(super) fn diff_rows(ui: &mut egui::Ui, id: &str, lines: &[DiffLine], width_chars: usize) {
+/// Lines picked for staging, what they can do (`line_actions`), and where clicks go.
+pub(super) type DiffEdit<'a> = (&'a BTreeSet<usize>, &'static [(&'static str, bool)], &'a mut Vec<Act>);
+
+/// Scrollable unified diff with old/new line numbers. With `edit`, `+`/`-` lines toggle on click
+/// and hunk headers get stage / unstage / discard buttons.
+pub(super) fn diff_rows(ui: &mut egui::Ui, id: &str, lines: &[DiffLine], width_chars: usize, mut edit: Option<DiffEdit>) {
     let font = FontId::monospace(12.5);
     let char_w = ui.fonts(|f| f.glyph_width(&font, 'm'));
     let num_w = char_w * 5.0 + 8.0;
@@ -303,8 +341,16 @@ pub(super) fn diff_rows(ui: &mut egui::Ui, id: &str, lines: &[DiffLine], width_c
     let width = (gutter + 30.0 + char_w * width_chars as f32).max(ui.available_width());
     ui.spacing_mut().item_spacing = Vec2::ZERO;
     egui::ScrollArea::both().id_salt(id).auto_shrink(false).show_rows(ui, 20.0, lines.len(), |ui, range| {
-        for line in &lines[range] {
-            let (rect, _) = ui.allocate_exact_size(vec2(width, 20.0), Sense::hover());
+        for (k, line) in lines.iter().enumerate().take(range.end).skip(range.start) {
+            let change = matches!(line.kind, Kind::Add | Kind::Del);
+            let sense = if edit.is_some() && change { Sense::click() } else { Sense::hover() };
+            let (rect, resp) = ui.allocate_exact_size(vec2(width, 20.0), sense);
+            if let Some((_, _, acts)) = &mut edit {
+                if resp.clicked() {
+                    acts.push(Act::ToggleLine(line.raw));
+                }
+            }
+            let picked = edit.as_ref().is_some_and(|(sel, ..)| sel.contains(&line.raw));
             let p = ui.painter();
             let (bg, gbg, fg, sign) = match line.kind {
                 Kind::Add => (pal().add_bg, pal().add_gutter, pal().text, "+"),
@@ -315,7 +361,12 @@ pub(super) fn diff_rows(ui: &mut egui::Ui, id: &str, lines: &[DiffLine], width_c
             };
             p.rect_filled(rect, 0.0, bg);
             let g = Rect::from_min_size(rect.min, vec2(gutter, rect.height()));
-            p.rect_filled(g, 0.0, gbg);
+            p.rect_filled(g, 0.0, if picked { pal().file_sel } else { gbg });
+            if picked {
+                p.rect_filled(Rect::from_min_size(rect.min, vec2(3.0, rect.height())), 0.0, pal().accent);
+            } else if change && resp.hovered() {
+                p.rect_filled(g, 0.0, pal().row_hover);
+            }
             p.vline(g.right(), rect.y_range(), Stroke::new(1.0_f32, pal().border));
             let y = rect.center().y;
             let num = |n: Option<u32>| n.map(|n| n.to_string()).unwrap_or_default();
@@ -329,6 +380,31 @@ pub(super) fn diff_rows(ui: &mut egui::Ui, id: &str, lines: &[DiffLine], width_c
             };
             p.text(pos2(x, y), Align2::LEFT_CENTER, sign, font.clone(), sign_color);
             p.text(pos2(x + char_w * 1.5, y), Align2::LEFT_CENTER, &line.text, font.clone(), fg);
+            if let (Kind::Hunk, Some((_, actions, acts))) = (line.kind, &mut edit) {
+                hunk_buttons(ui, rect, lines, k, actions, acts);
+            }
         }
     });
+}
+
+/// Buttons at the visible right end of hunk header `k`: act on all of the hunk's `+`/`-` lines.
+fn hunk_buttons(ui: &mut egui::Ui, rect: Rect, lines: &[DiffLine], k: usize, actions: &[(&str, bool)], acts: &mut Vec<Act>) {
+    let font = FontId::proportional(12.0);
+    let mut right = ui.clip_rect().right().min(rect.right()) - 6.0;
+    for &(label, discard) in actions {
+        let text = format!("{label} hunk");
+        let w = ui.fonts(|f| f.layout_no_wrap(text.clone(), font.clone(), pal().text).size().x) + 14.0;
+        let r = Rect::from_min_max(pos2(right - w, rect.top() + 2.0), pos2(right, rect.bottom() - 2.0));
+        let resp = ui.interact(r, ui.id().with(("hunk", k, label)), Sense::click());
+        let p = ui.painter();
+        p.rect_filled(r.expand2(vec2(4.0, 2.0)), 0.0, pal().hunk_bg); // hide the header text underneath
+        p.rect(r, CornerRadius::same(5), if resp.hovered() { pal().surface_hi } else { pal().surface }, Stroke::new(1.0_f32, pal().border), StrokeKind::Inside);
+        p.text(r.center(), Align2::CENTER_CENTER, &text, font.clone(), if discard { pal().red } else { pal().text });
+        if resp.clicked() && (!discard || confirm_discard("this hunk")) {
+            let hunk = lines[k + 1..].iter().take_while(|l| l.kind != Kind::Hunk);
+            let lines = hunk.filter(|l| matches!(l.kind, Kind::Add | Kind::Del)).map(|l| l.raw).collect();
+            acts.push(Act::Patch { lines, discard });
+        }
+        right = r.left() - 6.0;
+    }
 }

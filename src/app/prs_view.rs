@@ -387,7 +387,7 @@ impl App {
                             if o.diff.is_empty() {
                                 ui.label(RichText::new("No text diff (binary or too large).").color(pal().muted));
                             } else {
-                                diff_rows(ui, "pr_diff", &o.diff, o.diff_w);
+                                diff_rows(ui, "pr_diff", &o.diff, o.diff_w, None);
                             }
                         }
                     });

@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 
@@ -63,6 +63,8 @@ struct DiffLine {
     old: Option<u32>,
     new: Option<u32>,
     text: String,
+    /// Index of the line in the raw diff text (for staging single lines).
+    raw: usize,
 }
 
 /// Main area: commit history, or the repo's specs / docs / tasks.
@@ -153,6 +155,11 @@ enum Act {
     SelectWorking,
     SetTab(Tab),
     Diff(DiffSource),
+    /// Select / deselect a `+`/`-` line of the working-copy diff (raw diff line index).
+    ToggleLine(usize),
+    ClearLines,
+    /// Stage (unstaged diff), unstage (staged diff) or `discard` these raw diff lines.
+    Patch { lines: BTreeSet<usize>, discard: bool },
     Copy(String),
     Ask(String),
     Send,
@@ -221,6 +228,9 @@ pub struct App {
     commit_files: Vec<(char, String)>,
     diff_source: Option<DiffSource>,
     diff: Vec<DiffLine>,
+    /// `git diff` text behind `diff`, and the lines picked in it for staging.
+    diff_raw: String,
+    diff_sel: BTreeSet<usize>,
     diff_width: usize,
     /// Before / after pictures when the selected file is an image.
     image_preview: Option<ImagePreview>,
@@ -298,6 +308,8 @@ impl App {
             commit_files: vec![],
             diff_source: None,
             diff: vec![],
+            diff_raw: String::new(),
+            diff_sel: BTreeSet::new(),
             diff_width: 0,
             image_preview: None,
             image_viewer: None,
@@ -608,12 +620,14 @@ impl App {
             Ok(text) => {
                 self.diff = parse_diff(&text);
                 self.diff_width = diff_width(&self.diff);
+                self.diff_raw = text;
             }
             Err(e) => {
                 self.diff.clear();
                 self.err(e);
             }
         }
+        self.diff_sel.clear(); // line indices are only valid for the diff they were picked in
         self.image_viewer = None;
         self.image_preview = image_view::is_image(src.path()).then(|| {
             let (before, after) = git::file_versions(&repo, &src);
@@ -673,6 +687,24 @@ impl App {
         self.image_viewer = None;
             }
         }
+    }
+
+    /// Stages, unstages or discards the chosen lines of the shown working-copy diff.
+    fn apply_lines(&mut self, lines: &BTreeSet<usize>, discard: bool) {
+        let (Some(repo), Some(src)) = (self.repo.clone(), self.diff_source.clone()) else { return };
+        // (git apply flags, reverse, message): staged diffs come off the index; discards off the working tree.
+        let (args, reverse, done): (&[&str], bool, &str) = match (&src, discard) {
+            (DiffSource::Commit { .. }, _) => return,
+            (DiffSource::Staged(_), _) => (&["--cached", "-R"], true, "Unstaged"),
+            (_, true) => (&["-R"], true, "Discarded"),
+            _ => (&["--cached"], false, "Staged"),
+        };
+        let Some(patch) = git::select_patch(&self.diff_raw, |i| lines.contains(&i), reverse) else { return };
+        match git::apply_patch(&repo, &patch, args) {
+            Ok(_) => self.ok(format!("{done} {} line{}", lines.len(), if lines.len() == 1 { "" } else { "s" })),
+            Err(e) => self.err(e),
+        }
+        self.refresh();
     }
 
     fn run_git(&mut self, args: &[String]) -> bool {
@@ -974,6 +1006,13 @@ impl App {
                 }
                 self.load_diff(src);
             }
+            Act::ToggleLine(i) => {
+                if !self.diff_sel.remove(&i) {
+                    self.diff_sel.insert(i);
+                }
+            }
+            Act::ClearLines => self.diff_sel.clear(),
+            Act::Patch { lines, discard } => self.apply_lines(&lines, discard),
             Act::Copy(s) => {
                 ctx.copy_text(s);
                 self.ok("Copied");

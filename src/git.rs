@@ -360,6 +360,73 @@ pub fn diff(repo: &Path, src: &DiffSource) -> Result<String, String> {
     }
 }
 
+/// One file's `git diff` cut down to the chosen `+`/`-` lines (`keep` gets each line's index in the
+/// diff). A forward patch is applied to the old side, so unchosen `-` lines stay as context and
+/// unchosen `+` lines go; a `reverse` one (applied with `-R` to the new side) the other way round.
+/// `None` if nothing is chosen.
+pub fn select_patch(diff: &str, keep: impl Fn(usize) -> bool, reverse: bool) -> Option<String> {
+    let lines: Vec<&str> = diff.split_terminator('\n').collect(); // keeps `\r` of CRLF files
+    let mut i = lines.iter().position(|l| l.starts_with("@@"))?;
+    let mut out: String = lines[..i].iter().map(|l| format!("{l}\n")).collect();
+    let mut shift = 0i64; // (new - old) line count of the hunks written so far
+    let mut any = false;
+    while i < lines.len() {
+        let mut parts = lines[i].split_whitespace().skip(1);
+        let start = |p: Option<&str>| p.and_then(|p| p.get(1..)?.split(',').next()?.parse::<i64>().ok()).unwrap_or(1);
+        let (old_start, new_start) = (start(parts.next()), start(parts.next()));
+        let (mut body, mut old_n, mut new_n, mut changed, mut prev_kept) = (String::new(), 0i64, 0i64, false, true);
+        i += 1;
+        while i < lines.len() && !lines[i].starts_with("@@") {
+            let l = lines[i];
+            i += 1;
+            let text = match l.as_bytes().first() {
+                Some(b'+' | b'-') => {
+                    let add = l.starts_with('+');
+                    prev_kept = keep(i - 1) || add == reverse;
+                    if keep(i - 1) {
+                        changed = true;
+                        if add { new_n += 1 } else { old_n += 1 }
+                        l.to_string()
+                    } else if prev_kept {
+                        (old_n, new_n) = (old_n + 1, new_n + 1);
+                        format!(" {}", &l[1..]) // unchosen line that exists on the side being patched
+                    } else {
+                        continue;
+                    }
+                }
+                // "\ No newline at end of file" belongs to the line before it
+                Some(b'\\') if prev_kept => l.to_string(),
+                Some(b'\\') => continue,
+                _ => {
+                    prev_kept = true;
+                    (old_n, new_n) = (old_n + 1, new_n + 1);
+                    l.to_string()
+                }
+            };
+            body += &text;
+            body.push('\n');
+        }
+        if changed {
+            let (o, n) = if reverse { (new_start - shift, new_start) } else { (old_start, old_start + shift) };
+            out += &format!("@@ -{o},{old_n} +{n},{new_n} @@\n{body}");
+            shift += new_n - old_n;
+            any = true;
+        }
+    }
+    any.then_some(out)
+}
+
+/// Runs `git apply <args>` with `patch` (passed as a file in the git dir: no stdin plumbing needed).
+pub fn apply_patch(repo: &Path, patch: &str, args: &[&str]) -> Result<String, String> {
+    let file = run(repo, &["rev-parse", "--git-path", "kestrel.patch"]).map(|p| repo.join(p.trim()))?;
+    std::fs::write(&file, patch).map_err(|e| format!("can't write {}: {e}", file.display()))?;
+    let path = file.to_string_lossy();
+    let argv: Vec<&str> = ["apply"].into_iter().chain(args.iter().copied()).chain([path.as_ref()]).collect();
+    let r = run(repo, &argv);
+    let _ = std::fs::remove_file(&file);
+    r
+}
+
 /// Raw stdout of a git command, if it succeeds (file contents may not be UTF-8).
 fn bytes(repo: &Path, args: &[&str]) -> Option<Vec<u8>> {
     let out = crate::platform::command("git")
@@ -444,6 +511,67 @@ mod tests {
         assert_eq!(file_versions(&dir, &DiffSource::Unstaged { path: "new.png".into(), untracked: true }), (None, v(b"\x89n")));
         std::fs::remove_file(dir.join("a.png")).unwrap();
         assert_eq!(file_versions(&dir, &DiffSource::Unstaged { path: "a.png".into(), untracked: false }), (v(b"\x89v2"), None), "deleted");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Stage, unstage and discard single lines and hunks in a real repository.
+    #[test]
+    fn partial_stage_unstage_discard() {
+        let dir = std::env::temp_dir().join(format!("kestrel-hunks-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let git = |args: &[&str]| {
+            let st = std::process::Command::new("git")
+                .arg("-C")
+                .arg(&dir)
+                .args(["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"])
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(st.status.success(), "{}", String::from_utf8_lossy(&st.stderr));
+        };
+        let lines = |f: &dyn Fn(usize) -> String| (1..=20).map(f).collect::<Vec<_>>().join("\n") + "\n";
+        let base = lines(&|n| format!("l{n}"));
+        std::fs::write(dir.join("f"), &base).unwrap();
+        git(&["init", "-q"]);
+        git(&["add", "f"]);
+        git(&["commit", "-qm", "one"]);
+        // Two hunks: line 2 replaced and a line added after 3; line 18 replaced.
+        let edited = base.replace("l2\n", "L2\n").replace("l3\n", "l3\nnew\n").replace("l18\n", "L18\n");
+        std::fs::write(dir.join("f"), &edited).unwrap();
+        let cached = || bytes(&dir, &["show", ":f"]).map(|b| String::from_utf8(b).unwrap()).unwrap();
+        let diff = || self::diff(&dir, &DiffSource::Unstaged { path: "f".into(), untracked: false }).unwrap();
+        let idx = |d: &str, line: &str| d.lines().position(|l| l == line).unwrap();
+
+        // Only the added line of the first hunk: "l2" stays as it was.
+        let d = diff();
+        let p = select_patch(&d, |i| i == idx(&d, "+new"), false).unwrap();
+        apply_patch(&dir, &p, &["--cached"]).unwrap();
+        assert_eq!(cached(), base.replace("l3\n", "l3\nnew\n"));
+
+        // The second hunk only.
+        let d = diff();
+        let (from, to) = (idx(&d, "-l18"), idx(&d, "+L18"));
+        apply_patch(&dir, &select_patch(&d, |i| (from..=to).contains(&i), false).unwrap(), &["--cached"]).unwrap();
+        assert_eq!(cached(), base.replace("l3\n", "l3\nnew\n").replace("l18\n", "L18\n"));
+
+        // Unstage the added line again; L18 stays staged.
+        let d = self::diff(&dir, &DiffSource::Staged("f".into())).unwrap();
+        apply_patch(&dir, &select_patch(&d, |i| i == idx(&d, "+new"), true).unwrap(), &["--cached", "-R"]).unwrap();
+        assert_eq!(cached(), base.replace("l18\n", "L18\n"));
+
+        // Discard just "+L2" from the working tree (the "-l2" removal is kept, so the line goes away).
+        let d = diff();
+        apply_patch(&dir, &select_patch(&d, |i| i == idx(&d, "+L2"), true).unwrap(), &["-R"]).unwrap();
+        assert_eq!(std::fs::read_to_string(dir.join("f")).unwrap(), edited.replace("L2\n", ""));
+
+        assert_eq!(select_patch(&diff(), |_| false, false), None);
+
+        // One line of an untracked file.
+        std::fs::write(dir.join("n"), "a\nb\nc\n").unwrap();
+        let d = self::diff(&dir, &DiffSource::Unstaged { path: "n".into(), untracked: true }).unwrap();
+        apply_patch(&dir, &select_patch(&d, |i| i == idx(&d, "+b"), false).unwrap(), &["--cached"]).unwrap();
+        assert_eq!(bytes(&dir, &["show", ":n"]).unwrap(), b"b\n");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
