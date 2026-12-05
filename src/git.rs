@@ -105,6 +105,21 @@ pub fn rebase_todo(steps: &[(&str, &str)]) -> Result<String, String> {
     Ok(todo + "noop\n") // keeps the plan non-empty when everything is dropped
 }
 
+/// Plan for squashing the `picked` commits into the oldest of them, as (index into `hashes`, verb), oldest first.
+/// `hashes` is the rebase range, oldest first; the other picked commits move up to sit right after the oldest one.
+pub fn squash_plan(hashes: &[&str], picked: &[String]) -> Result<Vec<(usize, &'static str)>, String> {
+    if picked.iter().any(|p| !hashes.contains(&p.as_str())) {
+        return Err("Pick commits on the current branch only.".into());
+    }
+    let is = |i: &usize| picked.iter().any(|p| p == hashes[*i]);
+    let first = (0..hashes.len()).find(is).ok_or("Pick at least two commits to squash.")?;
+    let rest = first + 1..hashes.len();
+    let mut plan: Vec<_> = (0..=first).map(|i| (i, "pick")).collect();
+    plan.extend(rest.clone().filter(is).map(|i| (i, "squash")));
+    plan.extend(rest.filter(|i| !is(i)).map(|i| (i, "pick")));
+    Ok(plan)
+}
+
 pub fn toplevel(path: &Path) -> Result<PathBuf, String> {
     run(path, &["rev-parse", "--show-toplevel"]).map(|s| PathBuf::from(s.trim()))
 }
@@ -671,6 +686,13 @@ mod tests {
         step(&|| git(&["branch", "feature"]));
         step(&|| std::fs::write(dir.join("new.txt"), "x").unwrap()); // untracked
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn squash_plan_moves_picked_commits_under_the_oldest() {
+        let picked = vec!["d".to_string(), "b".to_string()];
+        assert_eq!(squash_plan(&["a", "b", "c", "d", "e"], &picked).unwrap(), [(0, "pick"), (1, "pick"), (3, "squash"), (2, "pick"), (4, "pick")]);
+        assert!(squash_plan(&["a", "b"], &["x".to_string()]).is_err());
     }
 
     #[test]

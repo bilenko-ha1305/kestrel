@@ -33,6 +33,25 @@ impl App {
         }
     }
 
+    pub(super) fn open_squash_dialog(&mut self) {
+        let Some(repo) = self.repo.clone() else { return };
+        // The log is newest first, so the oldest picked commit is the last one in it.
+        let Some(oldest) = self.commits.iter().rev().find(|c| self.picked.contains(&c.hash)) else { return };
+        let res = git::rebase_commits(&repo, &oldest.hash).and_then(|(base, commits)| {
+            let hashes: Vec<&str> = commits.iter().map(|c| c.0.as_str()).collect();
+            let plan = git::squash_plan(&hashes, &self.picked)?;
+            let steps = plan.into_iter().map(|(i, verb)| {
+                let (hash, subject, msg) = commits[i].clone();
+                Step { verb, hash, subject, msg }
+            });
+            Ok(RebaseDlg { base, steps: steps.collect(), error: None })
+        });
+        match res {
+            Ok(d) => self.dialog = Some(Dialog::Rebase(d)),
+            Err(e) => self.err(e),
+        }
+    }
+
     pub(super) fn rebase_dialog(&mut self, ctx: &egui::Context, d: &mut RebaseDlg, acts: &mut Vec<Act>) -> bool {
         let mut keep = true;
         let mut moved: Option<(usize, usize)> = None;

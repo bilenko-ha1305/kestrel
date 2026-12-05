@@ -136,7 +136,7 @@ impl App {
         let row = &self.rows[i];
         let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), ROW_H), Sense::click());
         let painter = ui.painter_at(rect);
-        let selected = self.selected == Some(i) && self.tab == Tab::Changes;
+        let selected = if self.picked.is_empty() { self.selected == Some(i) && self.tab == Tab::Changes } else { self.picked.contains(&c.hash) };
         let bg = rect.shrink2(vec2(0.0, 1.0));
         if selected {
             painter.rect_filled(bg, CornerRadius::same(6), pal().row_sel);
@@ -225,12 +225,21 @@ impl App {
         tp.galley(pos2(tx, cy - galley.size().y / 2.0), galley, subject_color);
 
         if resp.clicked() {
-            acts.push(Act::Select(i));
+            let m = ui.input(|inp| inp.modifiers);
+            acts.push(if (m.ctrl || m.command) && c.stash.is_none() { Act::TogglePick(i) } else { Act::Select(i) });
         }
         resp.context_menu(|ui| {
             if let Some(name) = &c.stash {
                 stash_menu(ui, name, acts);
                 return;
+            }
+            if self.picked.len() > 1 && self.picked.contains(&c.hash) {
+                let label = format!("Squash {} commits…", self.picked.len());
+                if ui.add_enabled(!self.rebasing, egui::Button::new(label)).clicked() {
+                    acts.push(Act::OpenSquash);
+                    ui.close_menu();
+                }
+                ui.separator();
             }
             if ui.button("Copy hash").clicked() {
                 acts.push(Act::Copy(c.hash.clone()));

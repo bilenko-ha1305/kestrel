@@ -201,6 +201,10 @@ enum Act {
     LinkIssue(String, u64),
     /// Open the interactive rebase dialog for the commits from this hash up to HEAD.
     OpenRebase(String),
+    /// Add or remove a commit from the multi-selection (Ctrl/Cmd-click).
+    TogglePick(usize),
+    /// Open the rebase dialog set up to squash the multi-selected commits into the oldest of them.
+    OpenSquash,
     /// Run an interactive rebase; `msgs` are (hash, new message) for reworded commits.
     Rebase { base: String, todo: String, msgs: Vec<(String, String)> },
 }
@@ -229,6 +233,8 @@ pub struct App {
     staged: Vec<FileChange>,
     unstaged: Vec<FileChange>,
     selected: Option<usize>,
+    /// Commits Ctrl/Cmd-clicked in the history, by hash, for squashing together.
+    picked: Vec<String>,
     tab: Tab,
     commit_body: String,
     /// Show the selected commit's description (collapsed by default).
@@ -310,6 +316,7 @@ impl App {
             staged: vec![],
             unstaged: vec![],
             selected: None,
+            picked: vec![],
             tab: Tab::Changes,
             commit_body: String::new(),
             body_open: false,
@@ -450,6 +457,7 @@ impl App {
         self.staged.clear();
         self.unstaged.clear();
         self.selected = None;
+        self.picked.clear();
         self.commit_body.clear();
         self.commit_files.clear();
         self.diff_source = None;
@@ -984,6 +992,7 @@ impl App {
             }
             Act::Select(i) => {
                 self.selected_ref = None;
+                self.picked.clear();
                 self.select_commit(i);
             }
             Act::SelectRef(name) => {
@@ -1081,6 +1090,18 @@ impl App {
             Act::CleanupBranches => self.cleanup_branches(true),
             Act::NewRelease(target) => self.open_release_dialog(target),
             Act::OpenRebase(from) => self.open_rebase_dialog(&from),
+            Act::TogglePick(i) => {
+                // The first Ctrl-click keeps the already selected commit in the selection.
+                if let Some(s) = self.selected.filter(|&s| self.picked.is_empty() && s != i && self.tab == Tab::Changes && self.commits[s].stash.is_none()) {
+                    self.picked.push(self.commits[s].hash.clone());
+                }
+                let hash = self.commits[i].hash.clone();
+                match self.picked.iter().position(|p| *p == hash) {
+                    Some(k) => drop(self.picked.remove(k)),
+                    None => self.picked.push(hash),
+                }
+            }
+            Act::OpenSquash => self.open_squash_dialog(),
             Act::Rebase { base, todo, msgs } => {
                 let Some(repo) = self.repo.clone() else { return };
                 let paths: Result<Vec<PathBuf>, String> = msgs
@@ -1091,6 +1112,7 @@ impl App {
                         Ok(p)
                     })
                     .collect();
+                self.picked.clear(); // hashes change with the rebase
                 match paths.and_then(|_| git::rebase(&repo, &base, &todo)) {
                     Ok(_) => self.ok("Rebase done"),
                     Err(e) if git::rebase_in_progress(&repo) => self.err(format!("Rebase paused: {e}")),
