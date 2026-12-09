@@ -269,6 +269,15 @@ impl App {
                     egui::Frame::new().fill(pal().hash_pill).corner_radius(9).inner_margin(Margin::symmetric(8, 2)).show(ui, |ui| {
                         ui.label(RichText::new(tag).monospace().size(11.5).color(pal().accent));
                     });
+                    if !matches!(src, DiffSource::Unstaged { untracked: true, .. })
+                        && icon_button(ui, icon::CLOCK_COUNTER_CLOCKWISE, false).on_hover_text("File history and blame").clicked()
+                    {
+                        let rev = match src {
+                            DiffSource::Commit { hash, .. } => Some(hash.clone()),
+                            _ => None,
+                        };
+                        acts.push(Act::FileHistory(src.path().to_string(), rev));
+                    }
                     let n = self.diff_sel.len();
                     if n > 0 {
                         ui.add_space(8.0);

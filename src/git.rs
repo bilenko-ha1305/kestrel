@@ -140,9 +140,24 @@ pub fn log(repo: &Path, limit: usize) -> Result<Vec<Commit>, String> {
     let n = format!("-n{limit}");
     let out = run(
         repo,
-        &["log", "--exclude=refs/stash", "--all", "--topo-order", &n, DATE_FORMAT, "--format=%H%x1f%P%x1f%an%x1f%ad%x1f%D%x1f%s%x1e"],
+        &["log", "--exclude=refs/stash", "--all", "--topo-order", &n, DATE_FORMAT, LOG_FORMAT],
     )?;
-    Ok(out
+    Ok(parse_log(&out))
+}
+
+const LOG_FORMAT: &str = "--format=%H%x1f%P%x1f%an%x1f%ad%x1f%D%x1f%s%x1e";
+
+/// Commits that changed `path`, following renames, newest first; up to `rev` (HEAD when None).
+pub fn file_log(repo: &Path, path: &str, rev: Option<&str>, limit: usize) -> Result<Vec<Commit>, String> {
+    let n = format!("-n{limit}");
+    let mut args = vec!["log", "--follow", &n, DATE_FORMAT, LOG_FORMAT];
+    args.extend(rev);
+    args.extend(["--", path]);
+    Ok(parse_log(&run(repo, &args)?))
+}
+
+fn parse_log(out: &str) -> Vec<Commit> {
+    out
         .split('\x1e')
         .filter_map(|rec| {
             let f: Vec<&str> = rec.trim_start_matches('\n').splitn(6, '\x1f').collect();
@@ -159,7 +174,45 @@ pub fn log(repo: &Path, limit: usize) -> Result<Vec<Commit>, String> {
                 stash: None,
             })
         })
-        .collect())
+        .collect()
+}
+
+/// One line of `git blame`: the commit that last changed it (all zeros when not committed yet).
+#[derive(Clone, Debug, PartialEq)]
+pub struct BlameLine {
+    pub hash: String,
+    pub author: String,
+    pub summary: String,
+    pub text: String,
+}
+
+/// Blames `path` at `rev`, or the working tree file when None.
+pub fn blame(repo: &Path, path: &str, rev: Option<&str>) -> Result<Vec<BlameLine>, String> {
+    let mut args = vec!["blame", "--porcelain"];
+    args.extend(rev);
+    args.extend(["--", path]);
+    Ok(parse_blame(&run(repo, &args)?))
+}
+
+/// `--porcelain` gives author and summary only the first time a commit appears, so they are remembered.
+fn parse_blame(out: &str) -> Vec<BlameLine> {
+    let mut info: std::collections::HashMap<String, (String, String)> = Default::default();
+    let mut cur = String::new();
+    let mut lines = vec![];
+    for l in out.lines() {
+        if let Some(text) = l.strip_prefix('\t') {
+            let (author, summary) = info.get(&cur).cloned().unwrap_or_default();
+            let text = text.trim_end_matches('\r').replace('\t', "    ");
+            lines.push(BlameLine { hash: cur.clone(), author, summary, text });
+        } else if let Some(a) = l.strip_prefix("author ") {
+            info.entry(cur.clone()).or_default().0 = a.into();
+        } else if let Some(s) = l.strip_prefix("summary ") {
+            info.entry(cur.clone()).or_default().1 = s.into();
+        } else if let Some(h) = l.split(' ').next().filter(|h| h.len() >= 40 && h.bytes().all(|b| b.is_ascii_hexdigit())) {
+            cur = h.into();
+        }
+    }
+    lines
 }
 
 pub struct FileChange {
@@ -804,6 +857,22 @@ mod tests {
         let (rows, _) = crate::graph::build(&log);
         assert_eq!(rows[1].col, 1, "stash gets its own lane");
         assert!(rows[1].bottom.contains(&(1, 0)), "and joins its base's lane");
+    }
+
+    #[test]
+    fn blame_porcelain_repeats_author_for_later_lines() {
+        let a = "a".repeat(40);
+        let z = "0".repeat(40);
+        let out = format!(
+            "{a} 1 1 2\nauthor Ann\nauthor-mail <a@x>\nsummary Add {{x}}\nfilename f.rs\n\tfn x() {{\n\
+             {z} 2 2 1\nauthor Not Committed Yet\nsummary Version of f.rs from f.rs\nprevious {a} f.rs\nfilename f.rs\n\t\tnew\r\n\
+             {a} 2 3\n\t}}\n"
+        );
+        let b = parse_blame(&out);
+        assert_eq!(b.len(), 3);
+        assert_eq!(b[0], BlameLine { hash: a.clone(), author: "Ann".into(), summary: "Add {x}".into(), text: "fn x() {".into() });
+        assert_eq!((b[1].hash.as_str(), b[1].author.as_str(), b[1].text.as_str()), (z.as_str(), "Not Committed Yet", "    new"));
+        assert_eq!((b[2].hash.as_str(), b[2].author.as_str(), b[2].text.as_str()), (a.as_str(), "Ann", "}"));
     }
 
     #[test]

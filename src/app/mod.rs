@@ -31,6 +31,7 @@ mod alerts;
 mod create_repo;
 mod rebase;
 mod compose;
+mod file_history;
 
 use theme::*;
 use sidebar::*;
@@ -133,6 +134,7 @@ enum Dialog {
     Rebase(rebase::RebaseDlg),
     NewPr(compose::NewPrDlg),
     NewIssue(compose::IssueDlg),
+    FileHistory(file_history::FileHistDlg),
 }
 
 enum Act {
@@ -207,6 +209,8 @@ enum Act {
     OpenSquash,
     /// Run an interactive rebase; `msgs` are (hash, new message) for reworded commits.
     Rebase { base: String, todo: String, msgs: Vec<(String, String)> },
+    /// Show a file's history and blame, at this commit (None = working tree).
+    FileHistory(String, Option<String>),
 }
 
 fn git_act(args: &[&str]) -> Act {
@@ -1107,6 +1111,7 @@ impl App {
                 }
             }
             Act::OpenSquash => self.open_squash_dialog(),
+            Act::FileHistory(path, rev) => self.open_file_history(path, rev),
             Act::Rebase { base, todo, msgs } => {
                 let Some(repo) = self.repo.clone() else { return };
                 let paths: Result<Vec<PathBuf>, String> = msgs
