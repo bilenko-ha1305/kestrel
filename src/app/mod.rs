@@ -225,6 +225,8 @@ pub struct App {
     branches: Vec<Branch>,
     tags: Vec<String>,
     stashes: Vec<Commit>,
+    /// Reflog of the current branch (HEAD when detached), newest first: the Undo button's history.
+    reflog: Vec<git::ReflogEntry>,
     /// Sidebar item last jumped to (branch, tag or stash name), kept highlighted.
     selected_ref: Option<String>,
     /// Row briefly highlighted after a jump: (commit index, start time).
@@ -310,6 +312,7 @@ impl App {
             branches: vec![],
             tags: vec![],
             stashes: vec![],
+            reflog: vec![],
             selected_ref: None,
             flash: None,
             worktrees: vec![],
@@ -452,6 +455,7 @@ impl App {
         self.branches.clear();
         self.tags.clear();
         self.stashes.clear();
+        self.reflog.clear();
         self.selected_ref = None;
         self.worktrees.clear();
         self.staged.clear();
@@ -600,6 +604,7 @@ impl App {
         self.branches = git::branches(&repo).unwrap_or_default();
         self.tags = git::tags(&repo);
         self.stashes = git::stashes(&repo);
+        self.reflog = git::reflog(&repo, if branch.trim().is_empty() { "HEAD" } else { branch.trim() }, 30);
         self.worktrees = git::worktrees(&repo);
         match git::status(&repo) {
             Ok((s, u)) => (self.staged, self.unstaged) = (s, u),

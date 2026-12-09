@@ -44,7 +44,7 @@ impl App {
                 let ahead = self.ahead_behind.map(|x| x.1).unwrap_or(0);
                 // Centered; on narrow windows the buttons shrink and move left so they never reach
                 // the Claude button on the right.
-                let n = 5.0;
+                let n = 6.0;
                 let right_limit = full.right() - TOOL_W - 8.0;
                 let bw = ((right_limit - left - 150.0) / n).clamp(48.0, TOOL_W);
                 let mut x = (full.center().x - bw * n / 2.0).min(right_limit - bw * n).max(left + 150.0);
@@ -117,6 +117,36 @@ impl App {
                     }
                 });
 
+                // Undo: move the branch back to an earlier reflog state. `reset --keep` refuses
+                // instead of overwriting uncommitted changes, and the undo itself is in the reflog.
+                let can_undo = idle && !self.rebasing && self.reflog.len() > 1;
+                let undo = tool_button(ui, slot(), "Undo", icon::ARROW_COUNTER_CLOCKWISE, None, can_undo, false)
+                    .on_hover_text(self.reflog.first().map(|e| format!("Last action: {}", e.action)).unwrap_or_default());
+                let undo_popup = ui.make_persistent_id("undo_popup");
+                if undo.clicked() {
+                    ui.memory_mut(|m| m.toggle_popup(undo_popup));
+                }
+                egui::popup::popup_below_widget(ui, undo_popup, &undo, egui::PopupCloseBehavior::CloseOnClick, |ui| {
+                    ui.set_width(340.0);
+                    let restore = |hash: &str| git_act(&["reset", "--keep", hash]);
+                    if let [last, prev, ..] = &self.reflog[..] {
+                        if ui.button(format!("Undo {}", short_action(&last.action))).on_hover_text(&last.action).clicked() {
+                            acts.push(restore(&prev.hash));
+                        }
+                    }
+                    ui.separator();
+                    ui.label(RichText::new(format!("Restore {} to an earlier state", self.branch)).color(pal().muted).size(12.0));
+                    egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
+                        for (i, e) in self.reflog.iter().enumerate() {
+                            let text = format!("{}  ·  {}  ·  {}", &e.hash[..7.min(e.hash.len())], e.action, e.when);
+                            let b = ui.add_enabled(i > 0, egui::Button::new(RichText::new(text).size(12.0)).truncate()).on_hover_text(&e.action);
+                            if b.clicked() {
+                                acts.push(restore(&e.hash));
+                            }
+                        }
+                    });
+                });
+
                 // Right: Claude toggle and commit filter.
                 let chat_r = Rect::from_min_size(pos2(full.right() - TOOL_W, cy - 21.0), vec2(TOOL_W, 42.0));
                 if tool_button(ui, chat_r, "Claude", icon::SPARKLE, None, true, self.running.is_some() && !self.chat_open).clicked() {
@@ -187,4 +217,9 @@ impl App {
             self.status = None;
         }
     }
+}
+
+/// "rebase (finish): refs/heads/x onto abc" -> "rebase"; "commit (amend): msg" -> "commit (amend)".
+fn short_action(action: &str) -> &str {
+    action.split(':').next().unwrap_or(action).trim_end_matches(" (finish)")
 }

@@ -308,6 +308,32 @@ pub fn stashes(repo: &Path) -> Vec<Commit> {
         .collect()
 }
 
+/// One reflog entry: the state `hash` that `action` (e.g. "rebase (finish): …") left behind.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ReflogEntry {
+    pub hash: String,
+    pub action: String,
+    /// Relative time, e.g. "5 minutes ago".
+    pub when: String,
+}
+
+/// The reflog of `refname` (the current branch, or HEAD when detached), newest first; entry 0 is the current state.
+pub fn reflog(repo: &Path, refname: &str, limit: usize) -> Vec<ReflogEntry> {
+    let n = format!("-n{limit}");
+    parse_reflog(&run(repo, &["log", "-g", &n, "--date=relative", "--format=%H%x1f%gd%x1f%gs", refname, "--"]).unwrap_or_default())
+}
+
+fn parse_reflog(out: &str) -> Vec<ReflogEntry> {
+    out.lines()
+        .filter_map(|l| {
+            let f: Vec<&str> = l.splitn(3, '\x1f').collect();
+            // With --date, %gd is "main@{5 minutes ago}".
+            let when = f.get(1)?.split_once('{')?.1.trim_end_matches('}');
+            Some(ReflogEntry { hash: f[0].into(), action: f.get(2)?.to_string(), when: when.into() })
+        })
+        .collect()
+}
+
 /// Puts each stash right above its base commit so the graph draws it as a short side branch.
 pub fn insert_stashes(commits: &mut Vec<Commit>, stashes: &[Commit]) {
     for s in stashes.iter().rev() {
@@ -778,5 +804,14 @@ mod tests {
         let (rows, _) = crate::graph::build(&log);
         assert_eq!(rows[1].col, 1, "stash gets its own lane");
         assert!(rows[1].bottom.contains(&(1, 0)), "and joins its base's lane");
+    }
+
+    #[test]
+    fn reflog_entries_keep_action_and_relative_time() {
+        let out = "aaa\x1fmain@{2 minutes ago}\x1frebase (finish): refs/heads/main onto bbb\nccc\x1fmain@{1 hour ago}\x1fcommit: fix {braces}\nbroken line\n";
+        let e = parse_reflog(out);
+        assert_eq!(e.len(), 2);
+        assert_eq!(e[0], ReflogEntry { hash: "aaa".into(), action: "rebase (finish): refs/heads/main onto bbb".into(), when: "2 minutes ago".into() });
+        assert_eq!((e[1].action.as_str(), e[1].when.as_str()), ("commit: fix {braces}", "1 hour ago"));
     }
 }
