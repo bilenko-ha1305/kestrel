@@ -18,8 +18,8 @@ spec, doc or task, draws how they depend on each other, and opens the selected o
   - dashed line: folder order (requirements → design → tasks)
   - dotted line: a link in the text
 - **Reader (bottom):** the rendered Markdown, with **Depends on** / **Needed by** chips. Links to other
-  docs open inside Kestrel. **Open** uses the default app; **Ask Claude** starts a chat message about the
-  file (without sending it).
+  docs open inside Kestrel. **Open** uses the default app; **Ask Claude** types a question about the
+  file into the Claude terminal (without sending it).
 
 The list rescans after git actions and Claude runs; ↻ rescans by hand.
 

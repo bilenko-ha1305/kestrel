@@ -112,7 +112,7 @@ impl App {
                                 None => (None, "Checking…".to_string()),
                                 Some(Ok(Some(who))) => (Some(true), format!("Signed in as {who}")),
                                 Some(Ok(None)) => (Some(false), "Installed, not signed in".to_string()),
-                                Some(Err(_)) => (Some(false), "Not installed. Needed for the chat.".to_string()),
+                                Some(Err(_)) => (Some(false), "Not installed. Needed for the Claude button.".to_string()),
                             };
                             let mut recheck = false;
                             check_row(ui, ok, "Claude Code", &detail, |ui| match &w.auth {

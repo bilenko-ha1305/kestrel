@@ -10,7 +10,7 @@ depends_on: [Architecture]
 - [rustup](https://rustup.rs). The toolchain is pinned in `rust-toolchain.toml` (currently 1.100.1,
   with clippy), so `cargo` picks the right version automatically. Run `rustup toolchain install` if it
   isn't installed yet.
-- git, and the Claude Code CLI to try the chat.
+- git, and the Claude Code CLI to try the Claude terminal.
 - **Linux only:** `sudo apt-get install pkg-config libgtk-3-dev libdbus-1-dev libxkbcommon-dev
   libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev` (file dialogs, Secret Service, windowing).
 

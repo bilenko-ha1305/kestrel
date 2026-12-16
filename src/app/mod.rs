@@ -3,13 +3,14 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 
 use eframe::egui::{
-    self, Align, Align2, Color32, CornerRadius, FontFamily, FontId, Id, Key, Layout, Margin, Modifiers, Rect, Response,
+    self, Align, Align2, Color32, CornerRadius, FontFamily, FontId, Id, Key, Layout, Margin, Rect, Response,
     RichText, Sense, Stroke, StrokeKind, TextStyle, Vec2, pos2, vec2,
 };
 use egui_phosphor::regular as icon;
 
 use crate::api;
 use crate::claude::{self, Ev};
+
 use crate::profiles::{self, Account, Profile, Provider, Store};
 use crate::git::{self, Branch, Commit, DiffSource, FileChange};
 use crate::graph::{self, Row};
@@ -18,7 +19,7 @@ mod theme;
 mod sidebar;
 mod dialogs;
 mod toolbar;
-mod chat;
+mod terminal;
 mod graph_view;
 mod detail;
 mod widgets;
@@ -42,14 +43,6 @@ use docs_view::DocsState;
 use image_view::ImagePreview;
 
 // ---------- state ----------
-
-enum Item {
-    User(String),
-    Assistant(String),
-    Tool { id: String, name: String, summary: String, result: Option<(String, bool)> },
-    Info(String),
-    Error(String),
-}
 
 #[derive(Clone, Copy, PartialEq)]
 enum Kind {
@@ -83,12 +76,6 @@ enum Tab {
     Changes, // a selected commit
 }
 
-struct ChatSave {
-    items: Vec<Item>,
-    session: Option<String>,
-    cost: f64,
-}
-
 #[derive(Default)]
 struct Draft {
     host: String,
@@ -108,11 +95,6 @@ struct ProfilesDlg {
     /// Claude sign-in status: (profile id + config folder it is for, result).
     auth: Option<(String, AuthResult)>,
     auth_rx: Option<(String, mpsc::Receiver<AuthResult>)>,
-    /// Active profile's Claude folder when the dialog opened.
-    active_dir: Option<String>,
-    /// AI provider key being typed, and whether each profile has one saved (cached keychain reads).
-    ai_key: String,
-    ai_key_saved: BTreeMap<String, bool>,
 }
 
 struct CloneDlg {
@@ -167,23 +149,29 @@ enum Act {
     /// Stage (unstaged diff), unstage (staged diff) or `discard` these raw diff lines.
     Patch { lines: BTreeSet<usize>, discard: bool },
     Copy(String),
+    /// Send a prompt to the repository's Claude Code terminal.
     Ask(String),
-    Send,
-    Stop,
-    NewChat,
     GenMsg,
     ToggleFolder(String),
     /// Pin / unpin a local branch of the open repository.
     TogglePin(String),
     ToggleSidebar,
     ToggleCommitBody,
-    ToggleChat,
+    ToggleTerminal,
+    /// Start another Claude Code session for the open repository.
+    NewClaude,
+    /// Open the default shell in the open repository, as another terminal tab.
+    NewShell,
+    /// Show this session (index in the open repository's tabs).
+    SelectClaude(usize),
+    /// End this session.
+    EndClaude(usize),
     SetView(View),
     /// Select a doc; `true` also scrolls the graph to it.
     SelectDoc(usize, bool),
     CloseDoc,
     RescanDocs,
-    /// Put text in the chat box (and focus it) without sending.
+    /// Type text into the Claude Code terminal without sending it.
     Prefill(String),
     OpenFile(PathBuf),
     /// Open the before/after viewer for the selected image.
@@ -262,26 +250,15 @@ pub struct App {
     filter: String,
     collapsed: HashSet<String>,
     sidebar_open: bool,
-    chat_open: bool,
     scroll_to: Option<usize>,
     status: Option<(String, bool, f64)>,
     now: f64,
     bg_job: Option<(&'static str, mpsc::Receiver<Result<String, String>>)>,
-    // chat
-    chat: Vec<Item>,
-    input: String,
-    session: Option<String>,
-    model: &'static str,
-    mode: &'static str,
-    running: Option<claude::Running>,
-    stopping: bool,
-    cost: f64,
+    term: terminal::Terminals,
     gen_msg: Option<(claude::Running, String)>,
     // profiles
     store: Store,
     tokens: BTreeMap<Provider, String>,
-    /// Parked chats per (profile, repo): sessions live in the profile's Claude config folder.
-    chats: HashMap<(String, PathBuf), ChatSave>,
     dialog: Option<Dialog>,
     view: View,
     /// Docs of the open repo, scanned the first time the Docs view is shown.
@@ -341,23 +318,14 @@ impl App {
             filter: String::new(),
             collapsed: HashSet::new(),
             sidebar_open: true,
-            chat_open: true,
             scroll_to: None,
             status: None,
             now: 0.0,
             bg_job: None,
-            chat: vec![],
-            input: String::new(),
-            session: None,
-            model: "",
-            mode: "acceptEdits",
-            running: None,
-            stopping: false,
-            cost: 0.0,
+            term: Default::default(),
             gen_msg: None,
             store: Store::default(),
             tokens: BTreeMap::new(),
-            chats: HashMap::new(),
             dialog: None,
             view: View::History,
             docs: None,
@@ -438,12 +406,9 @@ impl App {
     }
 
     fn activate_profile(&mut self, id: &str) {
-        self.stash_chat();
         self.close_repo_state();
         self.store.active = id.to_string();
         self.apply_profile_env();
-        let c = &self.profile().claude;
-        (self.model, self.mode) = (pick(&MODELS, &c.model), pick(&MODES, &c.mode));
         let p = self.profile();
         if let Some(r) = p.active_repo.clone().or_else(|| p.repos.first().cloned()) {
             self.open(Path::new(&r));
@@ -474,21 +439,6 @@ impl App {
         self.image_viewer = None;
         self.diff.clear();
         self.filter.clear();
-    }
-
-    /// Parks the current repo's chat so it comes back when the repo is reopened.
-    fn stash_chat(&mut self) {
-        if let Some(r) = self.running.take() {
-            r.stop();
-            self.chat.push(Item::Info("Stopped (switched repository).".into()));
-        }
-        if let Some(repo) = self.repo.clone() {
-            let save = ChatSave { items: std::mem::take(&mut self.chat), session: self.session.take(), cost: self.cost };
-            self.chats.insert((self.store.active.clone(), repo), save);
-        }
-        self.chat.clear();
-        self.session = None;
-        self.cost = 0.0;
     }
 
     fn open_clone_dialog(&mut self, ctx: &egui::Context) {
@@ -546,12 +496,6 @@ impl App {
     fn open(&mut self, path: &Path) {
         match git::toplevel(path) {
             Ok(root) => {
-                if self.repo.as_ref() != Some(&root) {
-                    self.stash_chat();
-                    if let Some(c) = self.chats.remove(&(self.store.active.clone(), root.clone())) {
-                        (self.chat, self.session, self.cost) = (c.items, c.session, c.cost);
-                    }
-                }
                 self.close_repo_state();
                 self.repo = Some(root.clone());
                 let s = root.display().to_string();
@@ -752,47 +696,6 @@ impl App {
         self.bg_job = Some((label, rx));
     }
 
-    fn new_chat(&mut self) {
-        if let Some(r) = &self.running {
-            r.stop();
-        }
-        self.running = None;
-        self.chat.clear();
-        self.session = None;
-        self.cost = 0.0;
-    }
-
-    fn send(&mut self, ctx: &egui::Context) {
-        let prompt = self.input.trim().to_string();
-        if prompt.is_empty() || self.running.is_some() {
-            return;
-        }
-        self.chat_open = true;
-        let Some(repo) = self.repo.clone() else {
-            self.chat.push(Item::Error("Open a repository first.".into()));
-            return;
-        };
-        self.chat.push(Item::User(prompt.clone()));
-        self.input.clear();
-        let ctx = ctx.clone();
-        let opts = claude::Opts {
-            cwd: &repo,
-            prompt: &prompt,
-            session: self.session.as_deref(),
-            model: self.model,
-            mode: self.mode,
-            ephemeral: false,
-            env: self.profile().claude_env(),
-        };
-        match claude::start(opts, move || ctx.request_repaint()) {
-            Ok(r) => {
-                self.running = Some(r);
-                self.stopping = false;
-            }
-            Err(e) => self.chat.push(Item::Error(e)),
-        }
-    }
-
     fn gen_commit_msg(&mut self, ctx: &egui::Context) {
         let Some(repo) = self.repo.clone() else { return };
         let diff = git::run(&repo, &["diff", "--cached", "--no-color"]).unwrap_or_default();
@@ -810,7 +713,7 @@ impl App {
             &diff[..end]
         );
         let ctx = ctx.clone();
-        let opts = claude::Opts { cwd: &repo, prompt: &prompt, session: None, model: "haiku", mode: "plan", ephemeral: true, env: self.profile().claude_env() };
+        let opts = claude::Opts { cwd: &repo, prompt: &prompt, model: "haiku", mode: "plan", env: self.profile().claude_env() };
         match claude::start(opts, move || ctx.request_repaint()) {
             Ok(r) => self.gen_msg = Some((r, String::new())),
             Err(e) => self.err(e),
@@ -870,38 +773,6 @@ impl App {
             }
         }
 
-        let evs: Vec<Ev> = self.running.as_ref().map(|r| r.rx.try_iter().collect()).unwrap_or_default();
-        for ev in evs {
-            match ev {
-                Ev::Session(s) => self.session = Some(s),
-                Ev::Text(t) => match self.chat.last_mut() {
-                    Some(Item::Assistant(s)) => s.push_str(&t),
-                    _ => self.chat.push(Item::Assistant(t)),
-                },
-                Ev::ToolUse { id, name, summary } => self.chat.push(Item::Tool { id, name, summary, result: None }),
-                Ev::ToolResult { id, text, is_error } => {
-                    for item in self.chat.iter_mut().rev() {
-                        if let Item::Tool { id: tid, result, .. } = item {
-                            if *tid == id {
-                                *result = Some((text, is_error));
-                                break;
-                            }
-                        }
-                    }
-                }
-                Ev::Done { cost, error } => {
-                    self.running = None;
-                    self.cost += cost.unwrap_or(0.0);
-                    if self.stopping {
-                        self.chat.push(Item::Info("Stopped.".into()));
-                    } else if let Some(e) = error {
-                        self.chat.push(Item::Error(e));
-                    }
-                    self.refresh(); // Claude may have edited files or committed
-                }
-            }
-        }
-
         let evs: Vec<Ev> = self.gen_msg.as_ref().map(|(r, _)| r.rx.try_iter().collect()).unwrap_or_default();
         for ev in evs {
             match ev {
@@ -918,7 +789,6 @@ impl App {
                         }
                     }
                 }
-                _ => {}
             }
         }
     }
@@ -940,15 +810,9 @@ impl App {
                 if p.active_repo.as_deref() == Some(r.as_str()) {
                     p.active_repo = None;
                 }
-                self.chats.remove(&(self.store.active.clone(), PathBuf::from(&r)));
+                self.term.close_repo(Path::new(&r));
                 if self.repo.as_ref().map(|x| x.display().to_string()) == Some(r) {
-                    if let Some(run) = self.running.take() {
-                        run.stop();
-                    }
-                    self.close_repo_state(); // repo is None now, so open() won't park this chat
-                    self.chat.clear();
-                    self.session = None;
-                    self.cost = 0.0;
+                    self.close_repo_state();
                     if let Some(next) = self.profile().repos.first().cloned() {
                         self.open(Path::new(&next));
                     }
@@ -962,11 +826,11 @@ impl App {
             Act::NewProfile => {
                 self.store.profiles.push(Profile::new("New profile"));
                 let sel = self.store.profiles.len() - 1;
-                self.dialog = Some(Dialog::Profiles(ProfilesDlg { sel, drafts: BTreeMap::new(), verifying: None, confirm_delete: false, auth: None, auth_rx: None, active_dir: self.profile().claude.config_path(), ai_key: String::new(), ai_key_saved: BTreeMap::new() }));
+                self.dialog = Some(Dialog::Profiles(ProfilesDlg { sel, drafts: BTreeMap::new(), verifying: None, confirm_delete: false, auth: None, auth_rx: None }));
             }
             Act::ManageProfiles => {
                 let sel = self.active_idx();
-                self.dialog = Some(Dialog::Profiles(ProfilesDlg { sel, drafts: BTreeMap::new(), verifying: None, confirm_delete: false, auth: None, auth_rx: None, active_dir: self.profile().claude.config_path(), ai_key: String::new(), ai_key_saved: BTreeMap::new() }));
+                self.dialog = Some(Dialog::Profiles(ProfilesDlg { sel, drafts: BTreeMap::new(), verifying: None, confirm_delete: false, auth: None, auth_rx: None }));
             }
             Act::Git(args) => {
                 self.run_git(&args);
@@ -1030,18 +894,7 @@ impl App {
                 ctx.copy_text(s);
                 self.ok("Copied");
             }
-            Act::Ask(prompt) => {
-                self.input = prompt;
-                self.send(ctx);
-            }
-            Act::Send => self.send(ctx),
-            Act::Stop => {
-                if let Some(r) = &self.running {
-                    self.stopping = true;
-                    r.stop();
-                }
-            }
-            Act::NewChat => self.new_chat(),
+            Act::Ask(prompt) => self.claude_input(&prompt, true),
             Act::GenMsg => self.gen_commit_msg(ctx),
             Act::ToggleFolder(k) => {
                 if !self.collapsed.remove(&k) {
@@ -1057,7 +910,11 @@ impl App {
                 }
             }
             Act::ToggleSidebar => self.sidebar_open = !self.sidebar_open,
-            Act::ToggleChat => self.chat_open = !self.chat_open,
+            Act::ToggleTerminal => self.toggle_terminal(),
+            Act::NewClaude => self.start_claude(None),
+            Act::NewShell => self.start_shell(),
+            Act::SelectClaude(i) => self.select_claude(i),
+            Act::EndClaude(i) => self.end_claude(i),
             Act::SetView(v) => self.view = v,
             Act::SelectDoc(i, center) => {
                 if let Some(st) = &mut self.docs {
@@ -1078,11 +935,7 @@ impl App {
                     st.stale = true;
                 }
             }
-            Act::Prefill(text) => {
-                self.input = text;
-                self.chat_open = true;
-                ctx.memory_mut(|m| m.request_focus(Id::new("chat_input")));
-            }
+            Act::Prefill(text) => self.claude_input(&text, false),
             Act::CleanupBranches => self.cleanup_branches(true),
             Act::NewRelease(target) => self.open_release_dialog(target),
             Act::OpenRebase(from) => self.open_rebase_dialog(&from),
@@ -1161,8 +1014,6 @@ impl App {
 
     // ---------- toolbar ----------
 
-    // ---------- chat ----------
-
     // ---------- graph ----------
 
     // ---------- bottom detail ----------
@@ -1187,6 +1038,7 @@ impl eframe::App for App {
             set_dark(ctx, dark);
         }
         self.poll();
+        self.poll_terminals();
         self.poll_alerts(ctx);
         self.poll_prs(ctx);
         self.watch_repo(ctx);
@@ -1210,25 +1062,28 @@ impl eframe::App for App {
         if self.sidebar_open {
             self.sidebar(ctx, &mut acts);
         }
-        if self.chat_open {
-            self.chat_panel(ctx, &mut acts);
-        }
         self.toolbar(ctx, &mut acts);
         if self.rebasing {
             self.rebase_bar(ctx, &mut acts);
         }
         self.repo_tabs(ctx, &mut acts);
-        if self.repo.is_some() && self.view == View::Docs {
+        let docs = self.repo.is_some() && self.view == View::Docs;
+        let prs = self.repo.is_some() && self.view == View::PullRequests && self.prs.as_ref().is_some_and(|s| s.has_open());
+        if self.repo.is_some() && !docs && !prs {
+            self.detail_panel(ctx, &mut acts);
+        }
+        // After the right panel, so the terminal spans only the middle column.
+        if self.term.open {
+            self.terminal_panel(ctx, &mut acts);
+        }
+        if docs {
             self.docs_view(ctx, &mut acts);
-        } else if self.repo.is_some() && self.view == View::PullRequests && self.prs.as_ref().is_some_and(|s| s.has_open()) {
+        } else if prs {
             self.prs_view(ctx, &mut acts);
         } else {
-            if self.repo.is_some() {
-                self.detail_panel(ctx, &mut acts);
-            }
             // A clicked file's diff takes the center, like opening a file in GitKraken.
             if self.diff_source.is_some() {
-                if ctx.input(|i| i.key_pressed(egui::Key::Escape)) && self.image_viewer.is_none() {
+                if ctx.input(|i| i.key_pressed(egui::Key::Escape)) && self.image_viewer.is_none() && self.term.focus.is_none() {
                     acts.push(Act::CloseDiff);
                 }
                 egui::CentralPanel::default().frame(egui::Frame::new().fill(pal().bg)).show(ctx, |ui| self.diff_view(ui, &mut acts));

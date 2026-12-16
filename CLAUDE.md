@@ -15,7 +15,7 @@ Desktop git client with Claude Code built in. Rust + egui/eframe 0.31, one binar
   versions; never hard-code a color in a panel. The look is minimal, macOS-like.
 - Float literals for egui `impl Into<f32>` parameters need `_f32` (`Stroke::new(1.0_f32, …)`).
 - Git host tokens never go to Claude or into command arguments; only through env vars to git.
-  The AI provider key goes to Claude Code only, as an env var (`Profile::claude_env`).
+  Claude Code gets only the commit identity and `CLAUDE_CONFIG_DIR` (`Profile::claude_env`).
 - Keep parsing/layout logic UI-free and unit-tested (`docs.rs`, `graph.rs`, `git.rs`).
 
 ## Skills (`.claude/skills/`)

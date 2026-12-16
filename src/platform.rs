@@ -94,6 +94,48 @@ pub fn run_in_terminal(program: &OsStr, args: &[&str], env: &[(&str, &str)]) -> 
     Err(format!("No terminal found. Run this yourself: {}", cmd.join(" ")))
 }
 
+/// Program and arguments that run `program args` with `env` set, for spawners that take no environment
+/// (the embedded terminal).
+#[cfg(not(windows))]
+pub fn with_env(program: String, args: Vec<String>, env: &[(String, String)]) -> (String, Vec<String>) {
+    let mut a: Vec<String> = env.iter().map(|(k, v)| format!("{k}={v}")).collect();
+    a.push(program);
+    a.extend(args);
+    ("/usr/bin/env".into(), a)
+}
+
+#[cfg(windows)]
+pub fn with_env(program: String, args: Vec<String>, env: &[(String, String)]) -> (String, Vec<String>) {
+    // shortcut: cmd /C line with double quotes swapped for single ones in arguments; escape properly if prompts ever need `"`.
+    let mut line: String = env.iter().map(|(k, v)| format!("set \"{k}={v}\"&& ")).collect();
+    line.push_str(&format!("\"{program}\""));
+    for a in args {
+        line.push_str(&format!(" \"{}\"", a.replace('"', "'")));
+    }
+    ("cmd.exe".into(), vec!["/C".into(), line])
+}
+
+/// The user's shell for the embedded terminal: `$SHELL` as a login shell (to get the usual PATH),
+/// or `%COMSPEC%` on Windows.
+#[cfg(not(windows))]
+pub fn default_shell() -> (String, Vec<String>) {
+    let fallback = if cfg!(target_os = "macos") { "/bin/zsh" } else { "/bin/bash" };
+    (std::env::var("SHELL").unwrap_or_else(|_| fallback.into()), vec!["-l".into()])
+}
+
+#[cfg(windows)]
+pub fn default_shell() -> (String, Vec<String>) {
+    (std::env::var("COMSPEC").unwrap_or_else(|_| "cmd.exe".into()), vec![])
+}
+
+#[cfg(all(test, not(windows)))]
+#[test]
+fn with_env_puts_variables_before_the_program() {
+    let (shell, args) = with_env("claude".into(), vec!["--model".into(), "opus".into()], &[("CLAUDE_CONFIG_DIR".into(), "/a b".into())]);
+    assert_eq!(shell, "/usr/bin/env");
+    assert_eq!(args, ["CLAUDE_CONFIG_DIR=/a b", "claude", "--model", "opus"]);
+}
+
 /// Shows a system notification (Notification Center, Windows toast, or the Linux desktop's daemon).
 /// Runs on its own thread: showing can block for a moment.
 pub fn notify(title: String, body: String) {

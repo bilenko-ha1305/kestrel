@@ -101,7 +101,7 @@ impl App {
                             acts.push(git_act(&["stash", "apply", name]));
                         }
                     }
-                    if ui.add_enabled(self.running.is_none(), egui::Button::new(format!("{}  Explain", icon::SPARKLE)).corner_radius(0)).clicked() {
+                    if ui.add(egui::Button::new(format!("{}  Explain", icon::SPARKLE)).corner_radius(0)).clicked() {
                         acts.push(Act::Ask(format!(
                             "Explain commit {} (\"{}\"): what it changes and why, and anything risky in it. Use git show.",
                             c.hash, c.subject
@@ -229,7 +229,7 @@ impl App {
                     if self.changes_count() > 0 {
                         ui.add_space(14.0);
                         let b = egui::Button::new(RichText::new(format!("{}  Ask Claude to review", icon::SPARKLE)).size(12.5).color(pal().accent)).frame(false);
-                        if ui.add_enabled(self.running.is_none(), b).clicked() {
+                        if ui.add(b).clicked() {
                             acts.push(Act::Ask(
                                 "Review my uncommitted changes (git diff and git diff --cached). Point out bugs and risky \
                                  code, most important first. Don't edit anything."

@@ -141,15 +141,6 @@ pub(super) fn icon_button(ui: &mut egui::Ui, ic: &str, active: bool) -> Response
     icon_button_at(ui, rect, &format!("icon_{ic}_{:?}", rect.min), ic, active)
 }
 
-pub(super) fn round_button(ui: &mut egui::Ui, ic: &str, fill: Color32, enabled: bool) -> Response {
-    let (rect, resp) = ui.allocate_exact_size(vec2(28.0, 28.0), Sense::click());
-    let fill = if enabled { fill } else { pal().surface_hi };
-    let fill = if enabled && resp.hovered() { mix(fill, Color32::BLACK, 0.12) } else { fill };
-    ui.painter().circle_filled(rect.center(), 14.0, fill);
-    ui.painter().text(rect.center(), Align2::CENTER_CENTER, ic, bold_font(14.0), if enabled { pal().on_accent } else { pal().faint });
-    resp
-}
-
 pub(super) fn tab_button(ui: &mut egui::Ui, label: &str, selected: bool) -> Response {
     let text = if selected { bold(label).color(pal().text) } else { RichText::new(label).color(pal().muted) };
     ui.add(egui::Button::new(text.size(13.5)).fill(if selected { pal().surface_hi } else { Color32::TRANSPARENT }).stroke(Stroke::NONE).corner_radius(0))

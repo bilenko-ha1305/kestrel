@@ -147,10 +147,10 @@ impl App {
                     });
                 });
 
-                // Right: Claude toggle and commit filter.
+                // Right: Claude Code terminal toggle and commit filter.
                 let chat_r = Rect::from_min_size(pos2(full.right() - TOOL_W, cy - 21.0), vec2(TOOL_W, 42.0));
-                if tool_button(ui, chat_r, "Claude", icon::SPARKLE, None, true, self.running.is_some() && !self.chat_open).clicked() {
-                    acts.push(Act::ToggleChat);
+                if tool_button(ui, chat_r, "Claude", icon::SPARKLE, None, true, !self.term.open && self.repo.as_ref().is_some_and(|r| self.term.running(r))).clicked() {
+                    acts.push(Act::ToggleTerminal);
                 }
                 let fw = 240.0f32.min((chat_r.left() - x - 24.0).max(0.0));
                 if fw > 80.0 {

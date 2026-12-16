@@ -9,7 +9,7 @@ Kestrel is a desktop git client with Claude Code built in. It runs on macOS, Win
 ## Requirements
 
 - **git** on your `PATH`.
-- **Claude Code CLI** (`claude`) for the chat panel. Kestrel finds it on `PATH`, in `~/.local/bin`,
+- **Claude Code CLI** (`claude`) for the Claude terminal. Kestrel finds it on `PATH`, in `~/.local/bin`,
   `~/.claude/local`, Homebrew and npm locations, or wherever `CLAUDE_BIN` points.
 
 ## First launch
@@ -23,11 +23,11 @@ clone a repository, or **Skip for now**; it isn't shown again after that.
 | Area | What it does |
 |---|---|
 | **Sidebar** (left) | Profile switcher, local branches, remotes, worktrees, tags and stashes |
-| **Toolbar** (top) | Fetch, Pull (fast-forward only), Push (with an "ahead" badge), Stash, Branch, commit filter, Claude toggle |
+| **Toolbar** (top) | Fetch, Pull (fast-forward only), Push (with an "ahead" badge), Stash, Branch, commit filter, Claude terminal toggle |
 | **Repo tabs** | The profile's open repositories, the **+** to open or clone one, and the **History / Docs** switch |
-| **Center** | The commit graph (History) or the docs graph (Docs) |
-| **Bottom panel** | Commit details and diffs, or the working copy (stage and commit), or the doc reader |
-| **Claude panel** (right) | Chat with Claude Code running in the open repository |
+| **Center** | The commit graph (History), a file's diff after you click it, or the docs graph (Docs) |
+| **Right panel** | Commit details and changed files, or the working copy (stage and commit) |
+| **Claude terminal** (bottom of the center) | Claude Code running in the open repository |
 
 Drop a folder onto the window to open it as a repository.
 
@@ -63,9 +63,9 @@ their own within a few seconds, and right away when you switch back to the windo
   **Click an image** to open it large: *Side by side*, *Swipe* (drag the divider) or *Onion skin*
   (fade *After* over *Before*), fitted to the window or at actual size. Esc closes it.
 - **Click a branch, tag or stash in the sidebar** to jump to it: the row is centered, flashes, and
-  its changes open in the bottom panel.
+  its changes open in the right panel.
 - **Right-click a commit** to copy its hash, check it out (detached), cherry-pick it onto the current
-  branch, revert it, or have Claude explain it. The commit header in the bottom panel has **Explain** too.
+  branch, revert it, or have Claude explain it. The commit header in the right panel has **Explain** too.
 - **Interactive rebase from here…** (right-click a commit on the current branch) lists it and every
   commit after it, oldest first. Drag rows to reorder; set each to Pick, Reword (edit the message
   inline), Squash or Fixup (meld into the row above) or Drop. Uncommitted changes are stashed and
@@ -154,12 +154,17 @@ The **Commit** tab lists unstaged and staged files. Click a file to see its diff
 
 ## Claude Code
 
-The chat runs `claude` in the open repository and streams its answer, tool calls and results. Each
-repository keeps its own conversation, per profile, and the session resumes across messages.
+The **Claude** toolbar button opens a terminal at the bottom of the center and runs `claude` in the
+open repository with the profile's config folder (`CLAUDE_CONFIG_DIR`), model and permission mode.
+It is the full interactive Claude Code: slash commands, permission prompts, `/resume` and so on.
 
-- **Model** and **permission mode** are chosen under the input box. The mode decides what Claude may
-  do without asking: *Accept edits*, *Auto*, *Plan* (read-only) or *Bypass permissions*.
-- **Enter** sends; **Shift+Enter** adds a new line. The square button stops a running answer.
+- Each repository has its own sessions, as tabs: **+** starts another, **×** ends one. **Right-click +** for
+  **New terminal**: your default shell in the repository (with the profile's `CLAUDE_CONFIG_DIR`). The columns
+  button shows them all side by side. Hiding the panel (the caret, or the Claude button) keeps them
+  running. Quitting `claude` closes its tab.
+- **Explain** and **Ask Claude to review** go to the shown session.
+- Click into the terminal to type in it. Keys reach it while the pointer is over it.
+- Changes Claude makes show up in the graph within a few seconds.
 
 ## Profiles
 
@@ -172,26 +177,14 @@ profile switcher. Each profile has:
   your global git config (`~/.gitconfig`) whenever you switch profiles, so terminals and other apps
   commit as that profile too. Empty fields leave the global value alone.
 - **Claude Code settings:** a config folder (`CLAUDE_CONFIG_DIR`) with its own sign-in, settings, MCP
-  servers and chat history, plus a default model and permission mode. **Sign in…** opens a terminal
-  for `claude auth login`. Leave the folder empty to use your normal Claude Code setup.
-- **AI provider** for the chat and the Claude buttons. Claude Code is always the agent; this picks
-  where it sends requests:
-  - **Claude account** (default): whoever is signed in to Claude Code.
-  - **Anthropic API key**: billed per use on your Anthropic Console account.
-  - **OpenRouter**: any OpenRouter model, e.g. `openai/gpt-5` or `anthropic/claude-sonnet-4.5`. Every
-    model choice in the chat (Opus, Sonnet, Haiku) uses this model. Models without tool use can't
-    edit files.
-  - **Custom endpoint**: any Anthropic-compatible API (base URL, model, key). For an OpenAI / ChatGPT
-    key, run a proxy such as [LiteLLM](https://docs.litellm.ai/) and point this at it.
-
-  The key is stored in the OS credential store and passed to Claude Code as an environment variable.
+  servers and sessions, plus a default model and permission mode for the Claude terminal. **Sign in…**
+  opens a terminal for `claude auth login`. Leave the folder empty to use your normal Claude Code setup.
 - **GitHub, GitLab and Bitbucket accounts.** Kestrel checks the token, stores it in the OS credential store
   (Keychain, Windows Credential Manager, or Secret Service on Linux) and uses it for HTTPS fetch, pull,
   push and clone on that host only. **Clone repository…** lists the account's repositories.
   Self-hosted GitHub Enterprise and GitLab work by changing the host.
 
-Git host tokens never reach Claude: it only gets the profile's commit identity, config folder and the
-AI provider's key.
+Git host tokens never reach Claude: it only gets the profile's commit identity and config folder.
 
 **Branch cleanup** (off by default) deletes local branches with no commits for a set number of days
 (90 by default) each time a repository opens; **Clean up now** runs it once. Only merged branches are

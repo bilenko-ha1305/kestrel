@@ -9,7 +9,7 @@ Open an issue with:
 
 - what you did, what you expected, and what happened instead;
 - your OS and Kestrel version (or commit), and `git --version`;
-- for chat problems, `claude --version`;
+- for Claude terminal problems, `claude --version`;
 - a screenshot if it's visual.
 
 Don't paste access tokens or private repository contents.

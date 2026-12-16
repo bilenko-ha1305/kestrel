@@ -427,7 +427,7 @@ fn reader(ctx: &egui::Context, st: &mut DocsState, i: usize, repo: &Path, acts: 
                             acts.push(Act::OpenFile(repo.join(&d.path)));
                         }
                         let ask = egui::Button::new(RichText::new(format!("{}  Ask Claude", icon::CHAT_CIRCLE_TEXT)).size(12.0)).corner_radius(0);
-                        if ui.add(ask).on_hover_text("Start a chat message about this file").clicked() {
+                        if ui.add(ask).on_hover_text("Type a question about this file into Claude Code").clicked() {
                             acts.push(Act::Prefill(format!("About {} ({}): ", d.title, d.path)));
                         }
                     });

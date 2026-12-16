@@ -266,7 +266,7 @@ impl App {
                 ui.close_menu();
             }
             ui.separator();
-            if ui.add_enabled(self.running.is_none(), egui::Button::new("Explain with Claude")).clicked() {
+            if ui.add(egui::Button::new("Explain with Claude")).clicked() {
                 acts.push(Act::Select(i));
                 acts.push(Act::Ask(format!("Explain commit {} (\"{}\"). Use git show.", c.hash, c.subject)));
                 ui.close_menu();

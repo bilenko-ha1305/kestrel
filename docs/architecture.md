@@ -18,8 +18,8 @@ Claude Code CLI driven in headless mode.
 | `app/sidebar.rs` | Profile switcher, branch/remote/worktree/pull request/tag/stash lists, repo tabs and History/Docs switch |
 | `app/toolbar.rs` | Toolbar and status toast |
 | `app/graph_view.rs` | Commit graph rows, lanes and ref badges |
-| `app/detail.rs` | Bottom panel: commit view, working copy (stage/commit) and the diff viewer |
-| `app/chat.rs` | Claude chat panel |
+| `app/detail.rs` | Right panel: commit view, working copy (stage/commit); the diff viewer shown in the center |
+| `app/terminal.rs` | Claude Code in embedded terminals (`egui_term`): several sessions per repository, as tabs or side by side |
 | `app/dialogs.rs` | Profiles dialog (identity, Claude Code, integrations) and Clone dialog |
 | `app/docs_view.rs` | Docs view: list, pan/zoom graph, Markdown reader |
 | `app/prs_view.rs` | Pull requests and issues: sidebar sections, and one PR in detail: checks, merge, description, files with line comments, review |
@@ -68,11 +68,10 @@ Tokens travel in environment variables, never in arguments. Identity uses `GIT_A
 
 ## Claude Code
 
-`claude::start` spawns `claude -p --output-format stream-json --verbose --include-partial-messages
---permission-mode <mode> [--resume <session>] [--model <m>]`, writes the prompt to stdin and parses one
-JSON event per line on a reader thread: text deltas from the main thread only, tool use, tool results
-and the final result with cost. The environment gets the profile's identity and `CLAUDE_CONFIG_DIR`,
-never tokens. Chats are kept per (profile, repository).
+The Claude button runs interactive `claude [--model <m>] [--permission-mode <mode>] [prompt]` in an
+embedded terminal (`app/terminal.rs`), one per repository, through `platform::with_env` because the
+terminal crate takes no environment. `claude::start` runs `claude -p --output-format stream-json` for
+one-off text (Write message). Both get the profile's identity and `CLAUDE_CONFIG_DIR`, never tokens.
 
 ## Docs view
 
