@@ -114,7 +114,7 @@ impl App {
             }
             ui.add_space(14.0);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let btn = egui::Button::new(bold("Start rebase").color(pal().on_accent)).fill(pal().accent).corner_radius(6);
+                let btn = egui::Button::new(bold("Start rebase").color(pal().on_accent)).fill(pal().accent).corner_radius(0);
                 if ui.add(btn).clicked() {
                     let plan: Vec<(&str, &str)> = d.steps.iter().map(|s| (s.verb, s.hash.as_str())).collect();
                     match git::rebase_todo(&plan) {
@@ -126,7 +126,7 @@ impl App {
                         Err(e) => d.error = Some(e),
                     }
                 }
-                if ui.add(egui::Button::new("Cancel").corner_radius(6)).clicked() {
+                if ui.add(egui::Button::new("Cancel").corner_radius(0)).clicked() {
                     keep = false;
                 }
             });

@@ -5,7 +5,7 @@ use super::*;
 pub(super) fn chat_item(ui: &mut egui::Ui, item: &Item) {
     match item {
         Item::User(t) => {
-            egui::Frame::new().fill(pal().surface).corner_radius(10).inner_margin(Margin::symmetric(12, 9)).show(ui, |ui| {
+            egui::Frame::new().fill(pal().surface).corner_radius(0).inner_margin(Margin::symmetric(12, 9)).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.label(RichText::new(t).color(pal().text));
             });
@@ -21,7 +21,7 @@ pub(super) fn chat_item(ui: &mut egui::Ui, item: &Item) {
             match result {
                 Some((out, _)) if !out.trim().is_empty() => {
                     egui::CollapsingHeader::new(header).id_salt(id).show(ui, |ui| {
-                        egui::Frame::new().fill(pal().code_bg).corner_radius(6).inner_margin(8).show(ui, |ui| {
+                        egui::Frame::new().fill(pal().code_bg).corner_radius(0).inner_margin(8).show(ui, |ui| {
                             ui.set_width(ui.available_width());
                             ui.label(RichText::new(out).monospace().size(11.5).color(pal().muted));
                         });
@@ -41,7 +41,7 @@ pub(super) fn chat_item(ui: &mut egui::Ui, item: &Item) {
             ui.label(RichText::new(t).italics().color(pal().faint));
         }
         Item::Error(t) => {
-            egui::Frame::new().fill(pal().err_bg).corner_radius(8).inner_margin(Margin::symmetric(10, 8)).show(ui, |ui| {
+            egui::Frame::new().fill(pal().err_bg).corner_radius(0).inner_margin(Margin::symmetric(10, 8)).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.label(RichText::new(t).color(pal().red));
             });
@@ -59,7 +59,7 @@ pub(super) fn markdownish(ui: &mut egui::Ui, text: &str) {
             return;
         }
         if code {
-            egui::Frame::new().fill(pal().code_bg).stroke(Stroke::new(1.0_f32, pal().border)).corner_radius(8).inner_margin(10).show(ui, |ui| {
+            egui::Frame::new().fill(pal().code_bg).stroke(Stroke::new(1.0_f32, pal().border)).corner_radius(0).inner_margin(10).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.label(RichText::new(t).monospace().size(12.0).color(pal().text));
             });
@@ -117,7 +117,7 @@ impl App {
                     egui::Frame::new()
                         .fill(pal().bg)
                         .stroke(Stroke::new(1.0_f32, pal().border_strong))
-                        .corner_radius(10)
+                        .corner_radius(0)
                         .inner_margin(Margin::symmetric(10, 8))
                         .show(ui, |ui| {
                             let id = Id::new("chat_input");

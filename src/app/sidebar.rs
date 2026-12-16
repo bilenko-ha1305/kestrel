@@ -130,9 +130,9 @@ pub(super) fn sidebar_row(
     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::click());
     let p = ui.painter();
     if selected {
-        p.rect_filled(rect, CornerRadius::same(6), pal().sidebar_sel);
+        p.rect_filled(rect, CornerRadius::ZERO, pal().sidebar_sel);
     } else if resp.hovered() {
-        p.rect_filled(rect, CornerRadius::same(6), pal().sidebar_hover);
+        p.rect_filled(rect, CornerRadius::ZERO, pal().sidebar_hover);
     }
     let cy = rect.center().y;
     let mut x = rect.left() + 6.0 + depth as f32 * 16.0;
@@ -147,7 +147,7 @@ pub(super) fn sidebar_row(
     for pill in pills.iter().rev() {
         let g = p.layout_no_wrap(pill.text.clone(), bold_font(10.5), pill.fg);
         let r = Rect::from_min_size(pos2(right - g.size().x - 14.0, cy - 9.0), vec2(g.size().x + 14.0, 18.0));
-        p.rect_filled(r, CornerRadius::same(9), pill.fill);
+        p.rect_filled(r, CornerRadius::ZERO, pill.fill);
         p.galley(pos2(r.left() + 7.0, cy - g.size().y / 2.0), g, pill.fg);
         right = r.left() - 4.0;
     }
@@ -306,7 +306,7 @@ impl App {
         let resp = ui.interact(rect, Id::new("profile_switcher"), Sense::click());
         let painter = ui.painter_at(rect);
         if resp.hovered() {
-            painter.rect_filled(rect, CornerRadius::same(6), pal().sidebar_hover);
+            painter.rect_filled(rect, CornerRadius::ZERO, pal().sidebar_hover);
         }
         let cy = rect.center().y;
         avatar(&painter, pos2(rect.left() + 12.0, cy), &p.name);
@@ -320,7 +320,7 @@ impl App {
         }
         egui::popup::popup_below_widget(ui, popup, &resp, egui::PopupCloseBehavior::CloseOnClick, |ui| {
             ui.set_min_width(230.0);
-            ui.label(bold("PROFILES").size(11.0).color(pal().faint));
+            ui.label(RichText::new("PROFILES").monospace().size(10.5).color(pal().text));
             for prof in &self.store.profiles {
                 let active = prof.id == p.id;
                 let mark = if active { icon::CHECK } else { " " };

@@ -155,7 +155,7 @@ impl App {
                 let fw = 240.0f32.min((chat_r.left() - x - 24.0).max(0.0));
                 if fw > 80.0 {
                     let fr = Rect::from_min_size(pos2(chat_r.left() - fw - 10.0, cy - 15.0), vec2(fw, 30.0));
-                    ui.painter().rect(fr, CornerRadius::same(8), pal().surface, Stroke::new(1.0_f32, pal().border), StrokeKind::Inside);
+                    ui.painter().rect(fr, CornerRadius::ZERO, pal().surface, Stroke::new(1.0_f32, pal().border), StrokeKind::Inside);
                     ui.painter().text(pos2(fr.left() + 12.0, cy), Align2::LEFT_CENTER, icon::MAGNIFYING_GLASS, FontId::proportional(14.0), pal().faint);
                     let te = Rect::from_min_max(pos2(fr.left() + 32.0, fr.top() + 6.0), pos2(fr.right() - 8.0, fr.bottom() - 4.0));
                     ui.put(te, egui::TextEdit::singleline(&mut self.filter).hint_text(if fw < 170.0 { "Filter" } else { "Filter commits" }).frame(false));
@@ -174,7 +174,7 @@ impl App {
                     ui.label(RichText::new(msg).size(12.5).color(pal().text));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         for (label, arg) in [("Abort", "--abort"), ("Skip commit", "--skip"), ("Continue", "--continue")] {
-                            if ui.add(egui::Button::new(RichText::new(label).size(12.5)).corner_radius(6)).clicked() {
+                            if ui.add(egui::Button::new(RichText::new(label).size(12.5)).corner_radius(0)).clicked() {
                                 acts.push(git_act(&["rebase", arg]));
                             }
                         }
@@ -199,7 +199,7 @@ impl App {
                 egui::Frame::new()
                     .fill(if is_err { pal().err_bg } else { pal().toast_bg })
                     .stroke(Stroke::new(1.0_f32, if is_err { pal().err_border } else { pal().toast_bg }))
-                    .corner_radius(10)
+                    .corner_radius(0)
                     .inner_margin(Margin::symmetric(14, 9))
                     .shadow(egui::Shadow { offset: [0, 4], blur: 16, spread: 0, color: Color32::from_black_alpha(30) })
                     .show(ui, |ui| {

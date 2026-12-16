@@ -89,19 +89,19 @@ impl App {
                         let b = egui::Button::new(RichText::new(format!("{}  {short}", icon::COPY)).monospace().size(12.0).color(pal().text))
                             .fill(pal().surface)
                             .stroke(Stroke::new(1.0_f32, pal().border))
-                            .corner_radius(6);
+                            .corner_radius(0);
                         if ui.add(b).on_hover_text("Copy full hash").clicked() {
                             acts.push(Act::Copy(c.hash.clone()));
                         }
                         if let Some(name) = &c.stash {
-                            if ui.add(egui::Button::new("Pop").corner_radius(6)).on_hover_text("Apply and remove the stash").clicked() {
+                            if ui.add(egui::Button::new("Pop").corner_radius(0)).on_hover_text("Apply and remove the stash").clicked() {
                                 acts.push(git_act(&["stash", "pop", name]));
                             }
-                            if ui.add(egui::Button::new(format!("{}  Apply", icon::ARCHIVE_BOX)).corner_radius(6)).clicked() {
+                            if ui.add(egui::Button::new(format!("{}  Apply", icon::ARCHIVE_BOX)).corner_radius(0)).clicked() {
                                 acts.push(git_act(&["stash", "apply", name]));
                             }
                         }
-                        if ui.add_enabled(self.running.is_none(), egui::Button::new(format!("{}  Explain", icon::SPARKLE)).corner_radius(6)).clicked() {
+                        if ui.add_enabled(self.running.is_none(), egui::Button::new(format!("{}  Explain", icon::SPARKLE)).corner_radius(0)).clicked() {
                             acts.push(Act::Ask(format!(
                                 "Explain commit {} (\"{}\"): what it changes and why, and anything risky in it. Use git show.",
                                 c.hash, c.subject
@@ -165,7 +165,7 @@ impl App {
             .frame(egui::Frame::new().inner_margin(Margin::symmetric(10, 10)).stroke(Stroke::new(1.0_f32, pal().border)))
             .show_inside(ui, |ui| {
                 egui::TopBottomPanel::bottom("commit_box").frame(egui::Frame::new().inner_margin(Margin { left: 0, right: 0, top: 10, bottom: 0 })).show_inside(ui, |ui| {
-                    egui::Frame::new().stroke(Stroke::new(1.0_f32, pal().border_strong)).corner_radius(8).inner_margin(8).show(ui, |ui| {
+                    egui::Frame::new().stroke(Stroke::new(1.0_f32, pal().border_strong)).corner_radius(0).inner_margin(8).show(ui, |ui| {
                         ui.add(
                             egui::TextEdit::multiline(&mut self.commit_msg)
                                 .frame(false)
@@ -181,7 +181,7 @@ impl App {
                         let label = format!("Commit {n} file{}", if n == 1 { "" } else { "s" });
                         let btn = egui::Button::new(bold(label).color(if can { pal().on_accent } else { pal().faint }))
                             .fill(if can { pal().accent } else { pal().surface })
-                            .corner_radius(6);
+                            .corner_radius(0);
                         let r = ui.add_enabled(can, btn).on_hover_text("Right-click to commit without running git hooks");
                         if r.clicked() {
                             acts.push(Act::Commit { no_verify: false });
@@ -195,7 +195,7 @@ impl App {
                         if self.gen_msg.is_some() {
                             ui.spinner();
                         } else if ui
-                            .add_enabled(!self.staged.is_empty(), egui::Button::new(format!("{}  Write message", icon::SPARKLE)).corner_radius(6))
+                            .add_enabled(!self.staged.is_empty(), egui::Button::new(format!("{}  Write message", icon::SPARKLE)).corner_radius(0))
                             .on_hover_text("Claude drafts a message from the staged diff")
                             .clicked()
                         {
@@ -266,7 +266,7 @@ impl App {
                         DiffSource::Staged(_) => "staged".to_string(),
                         DiffSource::Commit { hash, .. } => hash[..7.min(hash.len())].to_string(),
                     };
-                    egui::Frame::new().fill(pal().hash_pill).corner_radius(9).inner_margin(Margin::symmetric(8, 2)).show(ui, |ui| {
+                    egui::Frame::new().fill(pal().hash_pill).corner_radius(0).inner_margin(Margin::symmetric(8, 2)).show(ui, |ui| {
                         ui.label(RichText::new(tag).monospace().size(11.5).color(pal().accent));
                     });
                     if !matches!(src, DiffSource::Unstaged { untracked: true, .. })
@@ -283,7 +283,7 @@ impl App {
                         ui.add_space(8.0);
                         let lines = format!("{n} line{}", if n == 1 { "" } else { "s" });
                         for &(label, discard) in line_actions(src) {
-                            if ui.add(egui::Button::new(format!("{label} {lines}")).corner_radius(6)).clicked() && (!discard || confirm_discard(&lines)) {
+                            if ui.add(egui::Button::new(format!("{label} {lines}")).corner_radius(0)).clicked() && (!discard || confirm_discard(&lines)) {
                                 acts.push(Act::Patch { lines: self.diff_sel.clone(), discard });
                             }
                         }
@@ -418,7 +418,7 @@ fn hunk_buttons(ui: &mut egui::Ui, rect: Rect, lines: &[DiffLine], k: usize, act
         let resp = ui.interact(r, ui.id().with(("hunk", k, label)), Sense::click());
         let p = ui.painter();
         p.rect_filled(r.expand2(vec2(4.0, 2.0)), 0.0, pal().hunk_bg); // hide the header text underneath
-        p.rect(r, CornerRadius::same(5), if resp.hovered() { pal().surface_hi } else { pal().surface }, Stroke::new(1.0_f32, pal().border), StrokeKind::Inside);
+        p.rect(r, CornerRadius::ZERO, if resp.hovered() { pal().surface_hi } else { pal().surface }, Stroke::new(1.0_f32, pal().border), StrokeKind::Inside);
         p.text(r.center(), Align2::CENTER_CENTER, &text, font.clone(), if discard { pal().red } else { pal().text });
         if resp.clicked() && (!discard || confirm_discard("this hunk")) {
             let hunk = lines[k + 1..].iter().take_while(|l| l.kind != Kind::Hunk);

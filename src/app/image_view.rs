@@ -201,7 +201,7 @@ pub(super) fn viewer(ctx: &egui::Context, v: &mut Viewer, p: &ImagePreview, path
                 }
                 ui.add_space(8.0);
                 let zoom = if v.actual { "Actual size" } else { "Fit to window" };
-                if ui.add(egui::Button::new(RichText::new(format!("{}  {zoom}", icon::MAGNIFYING_GLASS)).size(12.0)).corner_radius(6))
+                if ui.add(egui::Button::new(RichText::new(format!("{}  {zoom}", icon::MAGNIFYING_GLASS)).size(12.0)).corner_radius(0))
                     .on_hover_text("Switch between fitting the window and actual pixels")
                     .clicked()
                 {
@@ -311,7 +311,7 @@ fn overlay(ui: &mut egui::Ui, v: &mut Viewer, before: &Picture, after: &Picture,
             for (text, pos, align) in [("Before", bx.left_top() + vec2(8.0, 8.0), Align2::LEFT_TOP), ("After", bx.right_top() + vec2(-8.0, 8.0), Align2::RIGHT_TOP)] {
                 let g = p.layout_no_wrap(text.to_string(), bold_font(11.5), pal().bg);
                 let r = align.anchor_size(pos, g.size() + vec2(12.0, 6.0));
-                p.rect_filled(r, CornerRadius::same(5), Color32::from_black_alpha(140));
+                p.rect_filled(r, CornerRadius::ZERO, Color32::from_black_alpha(140));
                 p.galley(r.min + vec2(6.0, 3.0), g, pal().bg);
             }
             resp.on_hover_cursor(egui::CursorIcon::ResizeHorizontal);
