@@ -1,4 +1,4 @@
-//! Bottom panel: commit / working copy details and the diff viewer.
+//! Right panel (commit / working copy details) and the diff viewer that replaces the graph in the center.
 
 use super::*;
 
@@ -46,10 +46,10 @@ pub(super) fn parse_diff(s: &str) -> Vec<DiffLine> {
 
 impl App {
     pub(super) fn detail_panel(&mut self, ctx: &egui::Context, acts: &mut Vec<Act>) {
-        egui::TopBottomPanel::bottom("detail")
+        egui::SidePanel::right("detail")
             .resizable(true)
-            .default_height(400.0)
-            .min_height(160.0)
+            .default_width(380.0)
+            .min_width(280.0)
             .frame(egui::Frame::new().fill(pal().bg).stroke(Stroke::new(1.0_f32, pal().border)))
             .show(ctx, |ui| {
                 egui::TopBottomPanel::top("tabs")
@@ -82,32 +82,31 @@ impl App {
         egui::TopBottomPanel::top("commit_head")
             .frame(egui::Frame::new().inner_margin(Margin { left: 16, right: 16, top: 12, bottom: 10 }).stroke(Stroke::new(1.0_f32, pal().border)))
             .show_inside(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label(bold(self.commit_body.lines().next().unwrap_or(&c.subject)).size(15.0).color(pal().text));
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        let short = &c.hash[..7.min(c.hash.len())];
-                        let b = egui::Button::new(RichText::new(format!("{}  {short}", icon::COPY)).monospace().size(12.0).color(pal().text))
-                            .fill(pal().surface)
-                            .stroke(Stroke::new(1.0_f32, pal().border))
-                            .corner_radius(0);
-                        if ui.add(b).on_hover_text("Copy full hash").clicked() {
-                            acts.push(Act::Copy(c.hash.clone()));
+                ui.add(egui::Label::new(bold(self.commit_body.lines().next().unwrap_or(&c.subject)).size(15.0).color(pal().text)).wrap());
+                ui.add_space(4.0);
+                ui.horizontal_wrapped(|ui| {
+                    let short = &c.hash[..7.min(c.hash.len())];
+                    let b = egui::Button::new(RichText::new(format!("{}  {short}", icon::COPY)).monospace().size(12.0).color(pal().text))
+                        .fill(pal().surface)
+                        .stroke(Stroke::new(1.0_f32, pal().border))
+                        .corner_radius(0);
+                    if ui.add(b).on_hover_text("Copy full hash").clicked() {
+                        acts.push(Act::Copy(c.hash.clone()));
+                    }
+                    if let Some(name) = &c.stash {
+                        if ui.add(egui::Button::new("Pop").corner_radius(0)).on_hover_text("Apply and remove the stash").clicked() {
+                            acts.push(git_act(&["stash", "pop", name]));
                         }
-                        if let Some(name) = &c.stash {
-                            if ui.add(egui::Button::new("Pop").corner_radius(0)).on_hover_text("Apply and remove the stash").clicked() {
-                                acts.push(git_act(&["stash", "pop", name]));
-                            }
-                            if ui.add(egui::Button::new(format!("{}  Apply", icon::ARCHIVE_BOX)).corner_radius(0)).clicked() {
-                                acts.push(git_act(&["stash", "apply", name]));
-                            }
+                        if ui.add(egui::Button::new(format!("{}  Apply", icon::ARCHIVE_BOX)).corner_radius(0)).clicked() {
+                            acts.push(git_act(&["stash", "apply", name]));
                         }
-                        if ui.add_enabled(self.running.is_none(), egui::Button::new(format!("{}  Explain", icon::SPARKLE)).corner_radius(0)).clicked() {
-                            acts.push(Act::Ask(format!(
-                                "Explain commit {} (\"{}\"): what it changes and why, and anything risky in it. Use git show.",
-                                c.hash, c.subject
-                            )));
-                        }
-                    });
+                    }
+                    if ui.add_enabled(self.running.is_none(), egui::Button::new(format!("{}  Explain", icon::SPARKLE)).corner_radius(0)).clicked() {
+                        acts.push(Act::Ask(format!(
+                            "Explain commit {} (\"{}\"): what it changes and why, and anything risky in it. Use git show.",
+                            c.hash, c.subject
+                        )));
+                    }
                 });
                 let body = self.commit_body.lines().skip(1).collect::<Vec<_>>().join("\n");
                 let body = body.trim();
@@ -115,7 +114,7 @@ impl App {
                     ui.label(RichText::new(body).color(pal().muted).size(12.5));
                 }
                 ui.add_space(2.0);
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     let (r, _) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
                     avatar(ui.painter(), r.center(), &c.author);
                     ui.label(RichText::new(&c.author).size(12.5).color(pal().muted));
@@ -138,10 +137,8 @@ impl App {
                 });
             });
 
-        egui::SidePanel::left("commit_files")
-            .resizable(true)
-            .default_width(320.0)
-            .frame(egui::Frame::new().inner_margin(Margin::symmetric(10, 10)).stroke(Stroke::new(1.0_f32, pal().border)))
+        egui::CentralPanel::default()
+            .frame(egui::Frame::new().inner_margin(Margin::symmetric(10, 10)))
             .show_inside(ui, |ui| {
                 list_title(ui, &format!("CHANGED FILES ({})", self.commit_files.len()));
                 egui::ScrollArea::vertical().id_salt("commit_files_scroll").auto_shrink(false).show(ui, |ui| {
@@ -155,14 +152,11 @@ impl App {
                     }
                 });
             });
-        egui::CentralPanel::default().frame(egui::Frame::new()).show_inside(ui, |ui| self.diff_view(ui, acts));
     }
 
     pub(super) fn working_view(&mut self, ui: &mut egui::Ui, acts: &mut Vec<Act>) {
-        egui::SidePanel::left("working_files")
-            .resizable(true)
-            .default_width(320.0)
-            .frame(egui::Frame::new().inner_margin(Margin::symmetric(10, 10)).stroke(Stroke::new(1.0_f32, pal().border)))
+        egui::CentralPanel::default()
+            .frame(egui::Frame::new().inner_margin(Margin::symmetric(10, 10)))
             .show_inside(ui, |ui| {
                 egui::TopBottomPanel::bottom("commit_box").frame(egui::Frame::new().inner_margin(Margin { left: 0, right: 0, top: 10, bottom: 0 })).show_inside(ui, |ui| {
                     egui::Frame::new().stroke(Stroke::new(1.0_f32, pal().border_strong)).corner_radius(0).inner_margin(8).show(ui, |ui| {
@@ -248,7 +242,6 @@ impl App {
                     }
                 });
             });
-        egui::CentralPanel::default().frame(egui::Frame::new()).show_inside(ui, |ui| self.diff_view(ui, acts));
     }
 
     pub(super) fn diff_view(&self, ui: &mut egui::Ui, acts: &mut Vec<Act>) {
@@ -256,6 +249,9 @@ impl App {
         egui::Frame::new().inner_margin(Margin::symmetric(14, 9)).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
+                if icon_button(ui, icon::X, false).on_hover_text("Back to the graph (Esc)").clicked() {
+                    acts.push(Act::CloseDiff);
+                }
                 let ic = if self.image_preview.is_some() { icon::IMAGE } else { icon::FILE_TEXT };
                 ui.label(RichText::new(ic).size(14.0).color(pal().faint));
                 ui.label(RichText::new(src.path()).monospace().size(12.5).color(pal().text));

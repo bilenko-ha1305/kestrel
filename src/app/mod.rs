@@ -160,6 +160,7 @@ enum Act {
     SelectWorking,
     SetTab(Tab),
     Diff(DiffSource),
+    CloseDiff,
     /// Select / deselect a `+`/`-` line of the working-copy diff (raw diff line index).
     ToggleLine(usize),
     ClearLines,
@@ -668,18 +669,16 @@ impl App {
         self.tab = Tab::Changes;
         self.commit_body = git::run(&repo, &["show", "-s", "--format=%B", &hash]).unwrap_or_default();
         self.commit_files = git::commit_files(&repo, &hash).unwrap_or_default();
-        match self.commit_files.first() {
-            Some((_, p)) => {
-                let p = p.clone();
-                self.load_diff(DiffSource::Commit { hash, path: p });
-            }
-            None => {
-                self.diff.clear();
-                self.diff_source = None;
+        self.close_diff();
+    }
+
+    /// Back to the graph in the center.
+    fn close_diff(&mut self) {
+        self.diff.clear();
+        self.diff_source = None;
+        self.diff_sel.clear();
         self.image_preview = None;
         self.image_viewer = None;
-            }
-        }
     }
 
     /// Select a commit from the sidebar: show its changes, scroll it to the middle, flash it.
@@ -698,20 +697,7 @@ impl App {
 
     fn select_working(&mut self) {
         self.tab = Tab::Commit;
-        let first = self
-            .unstaged
-            .first()
-            .map(|f| DiffSource::Unstaged { path: f.path.clone(), untracked: f.code == '?' })
-            .or_else(|| self.staged.first().map(|f| DiffSource::Staged(f.path.clone())));
-        match first {
-            Some(src) => self.load_diff(src),
-            None => {
-                self.diff.clear();
-                self.diff_source = None;
-        self.image_preview = None;
-        self.image_viewer = None;
-            }
-        }
+        self.close_diff();
     }
 
     /// Stages, unstages or discards the chosen lines of the shown working-copy diff.
@@ -1026,6 +1012,7 @@ impl App {
                     self.select_commit(i);
                 }
             }
+            Act::CloseDiff => self.close_diff(),
             Act::Diff(src) => {
                 if !matches!(src, DiffSource::Commit { .. }) {
                     self.tab = Tab::Commit;
@@ -1239,7 +1226,15 @@ impl eframe::App for App {
             if self.repo.is_some() {
                 self.detail_panel(ctx, &mut acts);
             }
-            self.graph_panel(ctx, &mut acts, scroll_to);
+            // A clicked file's diff takes the center, like opening a file in GitKraken.
+            if self.diff_source.is_some() {
+                if ctx.input(|i| i.key_pressed(egui::Key::Escape)) && self.image_viewer.is_none() {
+                    acts.push(Act::CloseDiff);
+                }
+                egui::CentralPanel::default().frame(egui::Frame::new().fill(pal().bg)).show(ctx, |ui| self.diff_view(ui, &mut acts));
+            } else {
+                self.graph_panel(ctx, &mut acts, scroll_to);
+            }
         }
         self.dialogs(ctx, &mut acts);
         if let (Some(v), Some(p), Some(src)) = (&mut self.image_viewer, &self.image_preview, &self.diff_source) {
