@@ -47,7 +47,7 @@ fn template_path<'a>(files: &[&'a str]) -> Option<&'a str> {
 }
 
 fn create_button(ui: &mut egui::Ui, label: &str, can: bool) -> bool {
-    let btn = egui::Button::new(bold(label).color(if can { pal().on_accent } else { pal().faint })).fill(if can { pal().accent } else { pal().surface }).corner_radius(6);
+    let btn = egui::Button::new(bold(label).color(if can { pal().on_accent } else { pal().faint })).fill(if can { pal().accent } else { pal().surface }).corner_radius(0);
     ui.add_enabled(can, btn).clicked()
 }
 
@@ -203,7 +203,7 @@ impl App {
                         d.sending = Some(rx);
                     }
                 }
-                if ui.add(egui::Button::new("Cancel").corner_radius(6)).clicked() {
+                if ui.add(egui::Button::new("Cancel").corner_radius(0)).clicked() {
                     keep = false;
                 }
                 if d.sending.is_some() {
@@ -271,7 +271,7 @@ impl App {
                         d.sending = Some(rx);
                     }
                 }
-                if ui.add(egui::Button::new("Cancel").corner_radius(6)).clicked() {
+                if ui.add(egui::Button::new("Cancel").corner_radius(0)).clicked() {
                     keep = false;
                 }
                 if d.sending.is_some() {

@@ -14,7 +14,7 @@ pub(super) fn dialog_frame() -> egui::Frame {
     egui::Frame::new()
         .fill(pal().bg)
         .stroke(Stroke::new(1.0_f32, pal().border))
-        .corner_radius(12)
+        .corner_radius(0)
         .inner_margin(20)
         .shadow(egui::Shadow { offset: [0, 10], blur: 40, spread: 0, color: Color32::from_black_alpha(40) })
 }
@@ -40,9 +40,9 @@ pub(super) fn profile_row(ui: &mut egui::Ui, p: &Profile, selected: bool, active
     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0), Sense::click());
     let painter = ui.painter_at(rect);
     if selected {
-        painter.rect_filled(rect, CornerRadius::same(6), pal().surface_hi);
+        painter.rect_filled(rect, CornerRadius::ZERO, pal().surface_hi);
     } else if resp.hovered() {
-        painter.rect_filled(rect, CornerRadius::same(6), pal().surface);
+        painter.rect_filled(rect, CornerRadius::ZERO, pal().surface);
     }
     let cy = rect.center().y;
     avatar(&painter, pos2(rect.left() + 16.0, cy), &p.name);
@@ -57,9 +57,9 @@ pub(super) fn remote_repo_row(ui: &mut egui::Ui, r: &api::RemoteRepo, selected: 
     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::click());
     let p = ui.painter_at(rect);
     if selected {
-        p.rect_filled(rect, CornerRadius::same(6), pal().file_sel);
+        p.rect_filled(rect, CornerRadius::ZERO, pal().file_sel);
     } else if resp.hovered() {
-        p.rect_filled(rect, CornerRadius::same(6), pal().row_hover);
+        p.rect_filled(rect, CornerRadius::ZERO, pal().row_hover);
     }
     let cy = rect.center().y;
     p.text(pos2(rect.left() + 10.0, cy), Align2::LEFT_CENTER, provider_icon(r.provider), FontId::proportional(14.0), pal().muted);
@@ -170,12 +170,6 @@ impl App {
         }
         if !keep {
             self.apply_profile_env(); // identity may have changed
-            let c = self.profile().claude.clone();
-            (self.model, self.mode) = (pick(&MODELS, &c.model), pick(&MODES, &c.mode));
-            if c.config_path() != d.active_dir && self.session.take().is_some() {
-                // The old session lives in the other config folder; can't resume it from here.
-                self.chat.push(Item::Info("Claude config changed; the next message starts a new session.".into()));
-            }
         }
         keep
     }
@@ -203,7 +197,7 @@ impl App {
         ui.add_space(12.0);
         list_title(ui, "BRANCH CLEANUP");
         let is_active_profile = is_active && self.repo.is_some();
-        egui::Frame::new().stroke(Stroke::new(1.0_f32, pal().border)).corner_radius(8).inner_margin(10).show(ui, |ui| {
+        egui::Frame::new().stroke(Stroke::new(1.0_f32, pal().border)).corner_radius(0).inner_margin(10).show(ui, |ui| {
             ui.set_width(ui.available_width());
             let c = &mut self.store.profiles[i].cleanup;
             ui.horizontal(|ui| {
@@ -211,7 +205,7 @@ impl App {
                 ui.add_enabled(c.enabled, egui::DragValue::new(&mut c.days).range(1..=3650).speed(1.0));
                 ui.label(if c.days == 1 { "day" } else { "days" });
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    let b = ui.add_enabled(is_active_profile, egui::Button::new(RichText::new("Clean up now").size(12.0)).corner_radius(6));
+                    let b = ui.add_enabled(is_active_profile, egui::Button::new(RichText::new("Clean up now").size(12.0)).corner_radius(0));
                     if b.on_hover_text("Runs once on the open repository with this number of days").clicked() {
                         acts.push(Act::CleanupBranches);
                     }
@@ -240,7 +234,6 @@ impl App {
                     for prov in Provider::ALL {
                         profiles::delete_token(&p.id, prov);
                     }
-                    let _ = profiles::set_ai_key(&p.id, "");
                     d.sel = 0;
                     d.drafts.clear();
                     d.confirm_delete = false;
@@ -252,15 +245,15 @@ impl App {
                 d.confirm_delete = true;
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let done = egui::Button::new(bold("Done").color(pal().on_accent)).fill(pal().accent).corner_radius(6);
+                let done = egui::Button::new(bold("Done").color(pal().on_accent)).fill(pal().accent).corner_radius(0);
                 if ui.add(done).clicked() {
                     *keep = false;
                 }
-                if !is_active && ui.add(egui::Button::new("Switch to this profile").corner_radius(6)).clicked() {
+                if !is_active && ui.add(egui::Button::new("Switch to this profile").corner_radius(0)).clicked() {
                     acts.push(Act::SwitchProfile(self.store.profiles[i].id.clone()));
                     *keep = false;
                 }
-                let export = egui::Button::new(format!("{}  Export…", icon::UPLOAD_SIMPLE)).corner_radius(6);
+                let export = egui::Button::new(format!("{}  Export…", icon::UPLOAD_SIMPLE)).corner_radius(0);
                 if ui.add(export).on_hover_text("Save as a file to import elsewhere. Integration tokens are not included.").clicked() {
                     let p = &self.store.profiles[i];
                     let file = format!("{}.kestrel-profile.json", p.name.trim().replace(['/', '\\', ':'], "-"));
@@ -296,17 +289,12 @@ impl App {
             });
             d.auth_rx = Some((key.clone(), rx));
         }
-        egui::Frame::new().stroke(Stroke::new(1.0_f32, pal().border)).corner_radius(8).inner_margin(10).show(ui, |ui| {
+        egui::Frame::new().stroke(Stroke::new(1.0_f32, pal().border)).corner_radius(0).inner_margin(10).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
                 ui.label(RichText::new(icon::SPARKLE).size(17.0).color(pal().text));
                 ui.label(bold("Claude Code").size(13.5).color(pal().text));
-                let backend = &self.store.profiles[i].claude.backend;
                 match d.auth.as_ref().filter(|_| fresh) {
-                    _ if !backend.is_empty() => {
-                        let label = profiles::AI_BACKENDS.iter().find(|(id, _)| id == backend).map_or("", |(_, l)| l);
-                        ui.label(RichText::new(format!("Using {label}")).size(12.5).color(pal().muted));
-                    }
                     None => {
                         ui.spinner();
                     }
@@ -343,8 +331,8 @@ impl App {
             ui.horizontal(|ui| {
                 let w = (ui.available_width() - 80.0).max(80.0);
                 ui.add(field(&mut c.config_dir).hint_text("Default config folder (~/.claude)").desired_width(w))
-                    .on_hover_text("CLAUDE_CONFIG_DIR: sign-in, settings, MCP servers and chat history");
-                if ui.add(egui::Button::new("Choose…").corner_radius(6)).clicked() {
+                    .on_hover_text("CLAUDE_CONFIG_DIR: sign-in, settings, MCP servers and sessions");
+                if ui.add(egui::Button::new("Choose…").corner_radius(0)).clicked() {
                     if let Some(p) = rfd::FileDialog::new().set_title("Claude config folder").pick_folder() {
                         c.config_dir = p.display().to_string();
                     }
@@ -357,65 +345,7 @@ impl App {
                 combo(ui, "profile_mode", &mut mode, &MODES);
                 (c.model, c.mode) = (model.into(), mode.into());
             });
-            ui.label(RichText::new("Own folder = own account, settings, MCP servers and chat history. Use e.g. ~/.claude-work.").size(11.5).color(pal().faint));
-        });
-        ui.add_space(8.0);
-        self.ai_provider_card(ui, i, d);
-    }
-
-    /// Where Claude Code sends its requests: its own sign-in, an Anthropic API key, OpenRouter or
-    /// any Anthropic-compatible endpoint (e.g. a LiteLLM proxy in front of OpenAI).
-    fn ai_provider_card(&mut self, ui: &mut egui::Ui, i: usize, d: &mut ProfilesDlg) {
-        let pid = self.store.profiles[i].id.clone();
-        let saved = *d.ai_key_saved.entry(pid.clone()).or_insert_with(|| profiles::ai_key(&pid).is_some());
-        egui::Frame::new().stroke(Stroke::new(1.0_f32, pal().border)).corner_radius(8).inner_margin(10).show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            let c = &mut self.store.profiles[i].claude;
-            ui.horizontal(|ui| {
-                ui.label(bold("AI provider").size(13.5).color(pal().text));
-                let mut b = pick(&profiles::AI_BACKENDS, &c.backend);
-                combo(ui, "ai_backend", &mut b, &profiles::AI_BACKENDS);
-                c.backend = b.into();
-            });
-            if c.backend.is_empty() {
-                ui.label(RichText::new("Uses the Claude account signed in above. Pick another provider to use an API key or other models.").size(11.5).color(pal().faint));
-                return;
-            }
-            ui.add_space(4.0);
-            if c.backend == "custom" {
-                field_label(ui, "Base URL (Anthropic-compatible)");
-                ui.add(field(&mut c.base_url).hint_text("http://localhost:4000").desired_width(f32::INFINITY));
-            }
-            if c.backend != "anthropic" {
-                field_label(ui, "Model");
-                let hint = if c.backend == "openrouter" { "openai/gpt-5, anthropic/claude-sonnet-4.5, …" } else { "Model id the endpoint expects" };
-                ui.add(field(&mut c.backend_model).hint_text(hint).desired_width(f32::INFINITY));
-            }
-            field_label(ui, "API key");
-            ui.horizontal(|ui| {
-                let w = (ui.available_width() - 140.0).max(80.0);
-                let hint = if saved { "Saved in the credential store" } else { "Paste the key" };
-                ui.add(field(&mut d.ai_key).password(true).hint_text(hint).desired_width(w));
-                if ui.add_enabled(!d.ai_key.trim().is_empty(), egui::Button::new("Save").corner_radius(6)).clicked() {
-                    match profiles::set_ai_key(&pid, d.ai_key.trim()) {
-                        Ok(()) => {
-                            d.ai_key.clear();
-                            d.ai_key_saved.insert(pid.clone(), true);
-                        }
-                        Err(e) => self.err(e),
-                    }
-                }
-                if saved && ui.add(egui::Button::new(RichText::new("Remove").color(pal().red)).frame(false)).clicked() {
-                    let _ = profiles::set_ai_key(&pid, "");
-                    d.ai_key_saved.insert(pid.clone(), false);
-                }
-            });
-            let note = match self.store.profiles[i].claude.backend.as_str() {
-                "openrouter" => "Claude Code runs on any OpenRouter model, including OpenAI GPT models (e.g. openai/gpt-5). Models without tool use can't edit files.",
-                "custom" => "For OpenAI / ChatGPT keys, run an Anthropic-compatible proxy such as LiteLLM and point this at it.",
-                _ => "Billed per use on your Anthropic Console account instead of the signed-in plan.",
-            };
-            ui.label(RichText::new(note).size(11.5).color(pal().faint));
+            ui.label(RichText::new("Own folder = own account, settings, MCP servers and sessions. Use e.g. ~/.claude-work. The Claude button runs claude with it.").size(11.5).color(pal().faint));
         });
     }
 
@@ -423,7 +353,7 @@ impl App {
         let pid = self.store.profiles[i].id.clone();
         let acct = self.store.profiles[i].accounts.get(&prov).cloned();
         let busy = matches!(&d.verifying, Some((p, _)) if *p == prov);
-        egui::Frame::new().stroke(Stroke::new(1.0_f32, pal().border)).corner_radius(8).inner_margin(10).show(ui, |ui| {
+        egui::Frame::new().stroke(Stroke::new(1.0_f32, pal().border)).corner_radius(0).inner_margin(10).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
                 ui.label(RichText::new(provider_icon(prov)).size(17.0).color(pal().text));
@@ -459,7 +389,7 @@ impl App {
                 let ready = !draft.token.trim().is_empty() && (prov != Provider::Bitbucket || !draft.user.trim().is_empty());
                 if busy {
                     ui.spinner();
-                } else if ui.add_enabled(ready, egui::Button::new("Connect").corner_radius(6)).clicked() {
+                } else if ui.add_enabled(ready, egui::Button::new("Connect").corner_radius(0)).clicked() {
                     draft.error = None;
                     let creds = api::Creds {
                         provider: prov,
@@ -574,7 +504,7 @@ impl App {
                     let can = name.is_some() && d.cloning.is_none();
                     let btn = egui::Button::new(bold("Clone").color(if can { pal().on_accent } else { pal().faint }))
                         .fill(if can { pal().accent } else { pal().surface })
-                        .corner_radius(6);
+                        .corner_radius(0);
                     if ui.add_enabled(can, btn).clicked() {
                         let name = name.unwrap_or_default();
                         if d.parent.join(&name).exists() {
@@ -592,7 +522,7 @@ impl App {
                             d.cloning = Some(rx);
                         }
                     }
-                    if ui.add(egui::Button::new("Cancel").corner_radius(6)).clicked() {
+                    if ui.add(egui::Button::new("Cancel").corner_radius(0)).clicked() {
                         keep = false;
                     }
                     if d.cloning.is_some() {

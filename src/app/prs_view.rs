@@ -232,7 +232,7 @@ impl App {
             ui.add_space(6.0);
             let n = st.review.len() + st.mine.len();
             let title = if n > 0 { format!("PULL REQUESTS · {n}") } else { "PULL REQUESTS".into() };
-            ui.label(bold(title).size(11.0).color(pal().faint));
+            ui.label(RichText::new(title).monospace().size(10.5).color(pal().text));
             if st.loading.is_some() && st.notice.is_none() {
                 ui.add(egui::Spinner::new().size(11.0));
             }
@@ -299,7 +299,7 @@ impl App {
         ui.horizontal(|ui| {
             ui.add_space(6.0);
             let title = if st.issues.is_empty() { "ISSUES".into() } else { format!("ISSUES · {}", st.issues.len()) };
-            ui.label(bold(title).size(11.0).color(pal().faint));
+            ui.label(RichText::new(title).monospace().size(10.5).color(pal().text));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let r = ui.add(egui::Button::new(RichText::new(icon::PLUS).size(12.0).color(pal().faint)).frame(false));
                 if r.on_hover_text("New issue").clicked() {
@@ -520,7 +520,7 @@ impl App {
                                 ui.add_space(8.0);
                                 ui.checkbox(&mut o.delete_branch, "Delete branch").on_hover_text(format!("Delete {} on the host after merging", d.head));
                                 ui.add_space(8.0);
-                                let btn = egui::Button::new(bold("Merge").color(pal().on_accent)).fill(pal().green).corner_radius(6);
+                                let btn = egui::Button::new(bold("Merge").color(pal().on_accent)).fill(pal().green).corner_radius(0);
                                 if ui.add_enabled(o.sending.is_none(), btn).clicked() {
                                     post = Some(Post::Merge(o.merge, o.delete_branch));
                                 }
@@ -543,16 +543,16 @@ impl App {
                             let idle = o.sending.is_none();
                             let has_text = !o.review.trim().is_empty();
                             let mut send = None;
-                            let approve = egui::Button::new(bold("Approve").color(pal().on_accent)).fill(pal().green).corner_radius(6);
+                            let approve = egui::Button::new(bold("Approve").color(pal().on_accent)).fill(pal().green).corner_radius(0);
                             if ui.add_enabled(idle, approve).clicked() {
                                 send = Some(api::Review::Approve);
                             }
                             if o.creds.provider == Provider::GitHub
-                                && ui.add_enabled(idle && has_text, egui::Button::new("Request changes").corner_radius(6)).on_disabled_hover_text("Write what should change first").clicked()
+                                && ui.add_enabled(idle && has_text, egui::Button::new("Request changes").corner_radius(0)).on_disabled_hover_text("Write what should change first").clicked()
                             {
                                 send = Some(api::Review::RequestChanges);
                             }
-                            if ui.add_enabled(idle && has_text, egui::Button::new("Comment").corner_radius(6)).clicked() {
+                            if ui.add_enabled(idle && has_text, egui::Button::new("Comment").corner_radius(0)).clicked() {
                                 send = Some(api::Review::Comment);
                             }
                             if !idle {
@@ -732,7 +732,7 @@ fn checks_section(ui: &mut egui::Ui, d: &api::PrDetail, idle: bool) -> Option<Ch
 
 /// The end of a job log, scrolled to the bottom; error lines in red.
 fn log_view(ui: &mut egui::Ui, lines: &[String]) {
-    egui::Frame::new().fill(pal().surface).stroke(Stroke::new(1.0_f32, pal().border)).corner_radius(6).inner_margin(Margin::same(8)).show(ui, |ui| {
+    egui::Frame::new().fill(pal().surface).stroke(Stroke::new(1.0_f32, pal().border)).corner_radius(0).inner_margin(Margin::same(8)).show(ui, |ui| {
         let font = FontId::monospace(12.0);
         let row_h = ui.fonts(|f| f.row_height(&font));
         egui::ScrollArea::both().id_salt("job_log").max_height(380.0).auto_shrink([false, true]).stick_to_bottom(true).show_rows(ui, row_h, lines.len(), |ui, range| {
@@ -798,8 +798,8 @@ fn commented_diff(
                 card(ui, |ui| {
                     ui.add(egui::TextEdit::multiline(text).id(Id::new("pr_composer")).hint_text("Comment on this line").desired_rows(2).desired_width(f32::INFINITY));
                     ui.horizontal(|ui| {
-                        send = ui.add_enabled(idle && !text.trim().is_empty(), egui::Button::new("Comment").corner_radius(6)).clicked();
-                        cancel = ui.add(egui::Button::new("Cancel").corner_radius(6)).clicked();
+                        send = ui.add_enabled(idle && !text.trim().is_empty(), egui::Button::new("Comment").corner_radius(0)).clicked();
+                        cancel = ui.add(egui::Button::new("Cancel").corner_radius(0)).clicked();
                     });
                 });
                 if send {
@@ -819,7 +819,7 @@ fn card(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
     egui::Frame::new()
         .fill(pal().surface)
         .stroke(Stroke::new(1.0_f32, pal().border))
-        .corner_radius(6)
+        .corner_radius(0)
         .inner_margin(Margin::same(10))
         .outer_margin(Margin { left: 90, top: 4, bottom: 6, right: 0 })
         .show(ui, |ui| {
@@ -840,7 +840,7 @@ fn thread_card(ui: &mut egui::Ui, t: &api::Thread, place: &str, replies: &mut Ha
         let draft = replies.entry(t.id.clone()).or_default();
         ui.horizontal(|ui| {
             ui.add(egui::TextEdit::singleline(draft).hint_text("Reply").desired_width(520.0));
-            if ui.add_enabled(idle && !draft.trim().is_empty(), egui::Button::new("Reply").corner_radius(6)).clicked() {
+            if ui.add_enabled(idle && !draft.trim().is_empty(), egui::Button::new("Reply").corner_radius(0)).clicked() {
                 *out = Some(Err((t.id.clone(), draft.clone())));
             }
         });

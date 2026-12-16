@@ -153,7 +153,7 @@ impl App {
                 let can = name_ok && d.running.is_none();
                 let btn = egui::Button::new(bold("Create").color(if can { pal().on_accent } else { pal().faint }))
                     .fill(if can { pal().accent } else { pal().surface })
-                    .corner_radius(6);
+                    .corner_radius(0);
                 if ui.add_enabled(can, btn).clicked() {
                     d.error = None;
                     let p = self.profile();
@@ -198,7 +198,7 @@ impl App {
                     });
                     d.running = Some(rx);
                 }
-                if ui.add(egui::Button::new("Cancel").corner_radius(6)).clicked() {
+                if ui.add(egui::Button::new("Cancel").corner_radius(0)).clicked() {
                     keep = false;
                 }
                 if d.running.is_some() {

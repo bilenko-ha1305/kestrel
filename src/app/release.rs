@@ -153,7 +153,7 @@ impl App {
                 let can = d.dest.is_ok() && !d.tag.trim().is_empty() && d.sending.is_none();
                 let btn = egui::Button::new(bold("Create release").color(if can { pal().on_accent } else { pal().faint }))
                     .fill(if can { pal().accent } else { pal().surface })
-                    .corner_radius(6);
+                    .corner_radius(0);
                 if ui.add_enabled(can, btn).clicked() {
                     if let Ok((creds, project)) = &d.dest {
                         d.error = None;
@@ -175,7 +175,7 @@ impl App {
                         d.sending = Some(rx);
                     }
                 }
-                if ui.add(egui::Button::new("Cancel").corner_radius(6)).clicked() {
+                if ui.add(egui::Button::new("Cancel").corner_radius(0)).clicked() {
                     keep = false;
                 }
                 if d.sending.is_some() {

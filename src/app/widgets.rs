@@ -8,9 +8,9 @@ pub(super) fn repo_tab(ui: &mut egui::Ui, name: &str, active: bool) -> (Response
     let (rect, resp) = ui.allocate_exact_size(vec2(galley.size().x + 64.0, 28.0), Sense::click());
     let p = ui.painter();
     if active {
-        p.rect(rect, CornerRadius::same(7), pal().bg, Stroke::new(1.0_f32, pal().border), StrokeKind::Inside);
+        p.rect(rect, CornerRadius::ZERO, pal().bg, Stroke::new(1.0_f32, pal().border), StrokeKind::Inside);
     } else if resp.hovered() {
-        p.rect_filled(rect, CornerRadius::same(7), pal().surface_hi);
+        p.rect_filled(rect, CornerRadius::ZERO, pal().surface_hi);
     }
     let cy = rect.center().y;
     p.text(pos2(rect.left() + 12.0, cy), Align2::LEFT_CENTER, icon::FOLDER_SIMPLE, FontId::proportional(13.0), pal().faint);
@@ -18,7 +18,7 @@ pub(super) fn repo_tab(ui: &mut egui::Ui, name: &str, active: bool) -> (Response
     let cr = Rect::from_center_size(pos2(rect.right() - 15.0, cy), vec2(18.0, 18.0));
     let close = ui.interact(cr, resp.id.with("close"), Sense::click()).on_hover_text("Close tab");
     if close.hovered() {
-        p.rect_filled(cr, CornerRadius::same(4), pal().border_strong);
+        p.rect_filled(cr, CornerRadius::ZERO, pal().border_strong);
     }
     if active || resp.hovered() || close.hovered() {
         p.text(cr.center(), Align2::CENTER_CENTER, icon::X, FontId::proportional(11.0), pal().muted);
@@ -30,13 +30,16 @@ pub(super) fn section_title(ui: &mut egui::Ui, text: &str) {
     ui.add_space(14.0);
     ui.horizontal(|ui| {
         ui.add_space(6.0);
-        ui.label(bold(text).size(11.0).color(pal().faint));
+        // Orange square marker, as on a printed section label.
+        let (r, _) = ui.allocate_exact_size(vec2(7.0, 7.0), Sense::hover());
+        ui.painter().rect_filled(r, CornerRadius::ZERO, pal().accent);
+        ui.label(RichText::new(text).monospace().size(10.5).color(pal().text));
     });
     ui.add_space(4.0);
 }
 
 pub(super) fn list_title(ui: &mut egui::Ui, text: &str) {
-    ui.label(bold(text).size(11.0).color(pal().faint));
+    ui.label(RichText::new(text).monospace().size(10.5).color(pal().text));
     ui.add_space(6.0);
 }
 
@@ -44,7 +47,7 @@ pub(super) fn list_title(ui: &mut egui::Ui, text: &str) {
 pub(super) fn list_title_action(ui: &mut egui::Ui, text: &str, action: Option<&str>) -> bool {
     let mut clicked = false;
     ui.horizontal(|ui| {
-        ui.label(bold(text).size(11.0).color(pal().faint));
+        ui.label(RichText::new(text).monospace().size(10.5).color(pal().text));
         if let Some(a) = action {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 clicked = ui.add(egui::Button::new(RichText::new(a).size(11.5).color(pal().accent)).frame(false)).clicked();
@@ -60,15 +63,15 @@ pub(super) fn file_row(ui: &mut egui::Ui, code: char, path: &str, selected: bool
     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 26.0), Sense::click());
     let p = ui.painter();
     if selected {
-        p.rect_filled(rect, CornerRadius::same(6), pal().file_sel);
+        p.rect_filled(rect, CornerRadius::ZERO, pal().file_sel);
     } else if resp.hovered() {
-        p.rect_filled(rect, CornerRadius::same(6), pal().row_hover);
+        p.rect_filled(rect, CornerRadius::ZERO, pal().row_hover);
     }
     let cy = rect.center().y;
     let shown = if code == '?' { 'A' } else { code };
     let color = code_color(code);
     let chip = Rect::from_center_size(pos2(rect.left() + 16.0, cy), vec2(16.0, 16.0));
-    p.rect_filled(chip, CornerRadius::same(4), mix(color, pal().bg, 0.85));
+    p.rect_filled(chip, CornerRadius::ZERO, mix(color, pal().bg, 0.85));
     p.text(chip.center(), Align2::CENTER_CENTER, shown.to_string(), bold_font(10.0), color);
 
     let mut right = rect.right() - 4.0;
@@ -77,7 +80,7 @@ pub(super) fn file_row(ui: &mut egui::Ui, code: char, path: &str, selected: bool
         let br = Rect::from_center_size(pos2(right - 11.0, cy), vec2(22.0, 22.0));
         let b = ui.interact(br, resp.id.with("btn"), Sense::click()).on_hover_text(tip);
         if b.hovered() {
-            p.rect_filled(br, CornerRadius::same(5), pal().surface_hi);
+            p.rect_filled(br, CornerRadius::ZERO, pal().surface_hi);
         }
         if resp.hovered() || b.hovered() || selected {
             p.text(br.center(), Align2::CENTER_CENTER, ic, FontId::proportional(13.0), pal().muted);
@@ -96,7 +99,7 @@ pub(super) fn tool_button(ui: &mut egui::Ui, rect: Rect, label: &str, ic: &str, 
     let resp = ui.interact(rect, Id::new(("tool", label)), sense);
     let p = ui.painter();
     if enabled && resp.hovered() {
-        p.rect_filled(rect.shrink(2.0), CornerRadius::same(8), pal().surface);
+        p.rect_filled(rect.shrink(2.0), CornerRadius::ZERO, pal().surface);
     }
     let color = if enabled { pal().icon } else { pal().border_strong };
     let icon_pos = pos2(rect.center().x, rect.top() + 14.0);
@@ -127,7 +130,7 @@ pub(super) fn icon_button_at(ui: &mut egui::Ui, rect: Rect, id: &str, ic: &str, 
     let resp = ui.interact(rect, Id::new(id), Sense::click());
     let p = ui.painter();
     if resp.hovered() || active {
-        p.rect_filled(rect, CornerRadius::same(6), pal().surface_hi);
+        p.rect_filled(rect, CornerRadius::ZERO, pal().surface_hi);
     }
     p.text(rect.center(), Align2::CENTER_CENTER, ic, FontId::proportional(16.0), pal().icon_soft);
     resp
@@ -138,18 +141,9 @@ pub(super) fn icon_button(ui: &mut egui::Ui, ic: &str, active: bool) -> Response
     icon_button_at(ui, rect, &format!("icon_{ic}_{:?}", rect.min), ic, active)
 }
 
-pub(super) fn round_button(ui: &mut egui::Ui, ic: &str, fill: Color32, enabled: bool) -> Response {
-    let (rect, resp) = ui.allocate_exact_size(vec2(28.0, 28.0), Sense::click());
-    let fill = if enabled { fill } else { pal().surface_hi };
-    let fill = if enabled && resp.hovered() { mix(fill, Color32::BLACK, 0.12) } else { fill };
-    ui.painter().circle_filled(rect.center(), 14.0, fill);
-    ui.painter().text(rect.center(), Align2::CENTER_CENTER, ic, bold_font(14.0), if enabled { pal().on_accent } else { pal().faint });
-    resp
-}
-
 pub(super) fn tab_button(ui: &mut egui::Ui, label: &str, selected: bool) -> Response {
     let text = if selected { bold(label).color(pal().text) } else { RichText::new(label).color(pal().muted) };
-    ui.add(egui::Button::new(text.size(13.5)).fill(if selected { pal().surface_hi } else { Color32::TRANSPARENT }).stroke(Stroke::NONE).corner_radius(6))
+    ui.add(egui::Button::new(text.size(13.5)).fill(if selected { pal().surface_hi } else { Color32::TRANSPARENT }).stroke(Stroke::NONE).corner_radius(0))
 }
 
 /// Maps a saved value back to its option (unknown values fall back to the first option).
@@ -188,7 +182,7 @@ pub(super) fn drag_window(ui: &mut egui::Ui, rect: Rect, id: &str) {
 pub(super) fn chip(ui: &mut egui::Ui, label: &str, on: bool) -> Response {
     let text = RichText::new(label).size(12.5).color(if on { pal().accent } else { pal().text });
     let stroke = Stroke::new(1.0_f32, if on { pal().accent } else { pal().border_strong });
-    ui.add(egui::Button::new(text).fill(if on { pal().file_sel } else { pal().bg }).stroke(stroke).corner_radius(12))
+    ui.add(egui::Button::new(text).fill(if on { pal().file_sel } else { pal().bg }).stroke(stroke).corner_radius(0))
 }
 
 /// Single-line text field with room around the text.

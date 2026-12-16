@@ -44,11 +44,9 @@ explain commits and write commit messages without leaving the history.
 
 ### Claude Code built in
 
-- A **chat panel** that runs Claude Code in the open repository.
+- A **built-in terminal** that runs Claude Code in the open repository, with the profile's config folder.
 - One click to **explain a commit**, **review your changes** or **write the commit message**.
 - Choose the model and permission mode per profile.
-- **Bring your own provider:** an Anthropic API key, [OpenRouter](https://openrouter.ai) (GPT, Gemini,
-  Claude and more), or any Anthropic-compatible endpoint.
 
 ### Pull requests and releases
 
@@ -97,7 +95,7 @@ Download the latest build from [**Releases**](https://github.com/bilenko-ha1305/
 ### Requirements
 
 - [git](https://git-scm.com/downloads) on your `PATH`.
-- [Claude Code](https://docs.anthropic.com/en/docs/claude-code) (`claude`) for the chat. Everything else
+- [Claude Code](https://docs.anthropic.com/en/docs/claude-code) (`claude`) for the Claude terminal. Everything else
   works without it.
 
 ## Build from source

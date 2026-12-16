@@ -87,7 +87,7 @@ fn history_rows(ui: &mut egui::Ui, log: &[Commit], height: f32) -> Option<String
             let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 30.0), Sense::click());
             let p = ui.painter_at(rect);
             if resp.hovered() {
-                p.rect_filled(rect, CornerRadius::same(6), pal().row_hover);
+                p.rect_filled(rect, CornerRadius::ZERO, pal().row_hover);
             }
             let cy = rect.center().y;
             p.text(pos2(rect.left() + 8.0, cy), Align2::LEFT_CENTER, &c.hash[..7.min(c.hash.len())], FontId::monospace(12.0), pal().accent);

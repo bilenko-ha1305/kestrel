@@ -8,7 +8,7 @@ pub(super) fn badge(p: &egui::Painter, x: f32, cy: f32, label: &str, ic: Option<
     let g = p.layout_no_wrap(label.to_string(), bold_font(12.0), fg);
     let lead = if ic.is_some() { 24.0 } else if dot { 16.0 } else { 7.0 };
     let r = Rect::from_min_size(pos2(x, cy - 10.0), vec2(lead + g.size().x + 7.0, 20.0));
-    p.rect(r, CornerRadius::same(5), fill, Stroke::new(1.0_f32, stroke), StrokeKind::Inside);
+    p.rect(r, CornerRadius::ZERO, fill, Stroke::new(1.0_f32, stroke), StrokeKind::Inside);
     if let Some(ic) = ic {
         p.text(pos2(r.left() + 10.0, cy), Align2::CENTER_CENTER, ic, FontId::proportional(12.0), fg);
         p.vline(r.left() + 19.5, r.y_range().shrink(3.0), Stroke::new(1.0_f32, stroke));
@@ -116,9 +116,9 @@ impl App {
         let selected = self.tab == Tab::Commit;
         let bg = rect.shrink2(vec2(0.0, 1.0));
         if selected {
-            p.rect_filled(bg, CornerRadius::same(6), pal().row_sel);
+            p.rect_filled(bg, CornerRadius::ZERO, pal().row_sel);
         } else if resp.hovered() {
-            p.rect_filled(bg, CornerRadius::same(6), pal().row_hover);
+            p.rect_filled(bg, CornerRadius::ZERO, pal().row_hover);
         }
         let cy = rect.center().y;
         let node = pos2(rect.left() + 6.0 + LANE_W * 0.5, cy);
@@ -139,16 +139,16 @@ impl App {
         let selected = if self.picked.is_empty() { self.selected == Some(i) && self.tab == Tab::Changes } else { self.picked.contains(&c.hash) };
         let bg = rect.shrink2(vec2(0.0, 1.0));
         if selected {
-            painter.rect_filled(bg, CornerRadius::same(6), pal().row_sel);
+            painter.rect_filled(bg, CornerRadius::ZERO, pal().row_sel);
         } else if resp.hovered() {
-            painter.rect_filled(bg, CornerRadius::same(6), pal().row_hover);
+            painter.rect_filled(bg, CornerRadius::ZERO, pal().row_hover);
         }
         // Fading accent highlight after jumping here from the sidebar.
         if let Some((fi, t0)) = self.flash {
             let age = (self.now - t0) as f32;
             if fi == i && age < 1.4 {
                 let a = ((1.0 - age / 1.4) * 70.0) as u8;
-                painter.rect_filled(bg, CornerRadius::same(6), Color32::from_rgba_unmultiplied(52, 120, 246, a));
+                painter.rect_filled(bg, CornerRadius::ZERO, pal().accent.gamma_multiply(a as f32 / 255.0));
                 ui.ctx().request_repaint();
             }
         }
@@ -266,7 +266,7 @@ impl App {
                 ui.close_menu();
             }
             ui.separator();
-            if ui.add_enabled(self.running.is_none(), egui::Button::new("Explain with Claude")).clicked() {
+            if ui.add(egui::Button::new("Explain with Claude")).clicked() {
                 acts.push(Act::Select(i));
                 acts.push(Act::Ask(format!("Explain commit {} (\"{}\"). Use git show.", c.hash, c.subject)));
                 ui.close_menu();

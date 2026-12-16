@@ -168,7 +168,7 @@ fn docs_list(ctx: &egui::Context, st: &mut DocsState, acts: &mut Vec<Act>) {
                     let chip = egui::Button::new(text)
                         .fill(if on { mix(kind_color(k), pal().bg, 0.9) } else { pal().bg })
                         .stroke(Stroke::new(1.0_f32, if on { mix(kind_color(k), pal().bg, 0.6) } else { pal().border }))
-                        .corner_radius(10);
+                        .corner_radius(0);
                     if ui.add(chip).on_hover_text(if on { "Hide" } else { "Show" }).clicked() {
                         if on {
                             st.hidden.insert(k);
@@ -209,7 +209,7 @@ fn doc_row(ui: &mut egui::Ui, st: &DocsState, i: usize) -> Response {
     let p = ui.painter();
     let selected = st.selected == Some(i);
     if selected || resp.hovered() {
-        p.rect_filled(rect, CornerRadius::same(6), if selected { pal().file_sel } else { pal().row_hover });
+        p.rect_filled(rect, CornerRadius::ZERO, if selected { pal().file_sel } else { pal().row_hover });
     }
     p.text(pos2(rect.left() + 8.0, rect.top() + 13.0), Align2::LEFT_CENTER, kind_icon(d.kind), FontId::proportional(14.0), kind_color(d.kind));
     let right = match (d.tasks, &d.status) {
@@ -303,7 +303,7 @@ fn canvas(ctx: &egui::Context, st: &mut DocsState, acts: &mut Vec<Act>) {
         let bar = Rect::from_min_size(full.left_top() + vec2(12.0, 10.0), vec2(full.width() - 24.0, 30.0));
         ui.scope_builder(egui::UiBuilder::new().max_rect(bar), |ui| {
             ui.horizontal(|ui| {
-                egui::Frame::new().fill(pal().bg).stroke(Stroke::new(1.0_f32, pal().border)).corner_radius(8).inner_margin(Margin::symmetric(10, 5)).show(ui, |ui| {
+                egui::Frame::new().fill(pal().bg).stroke(Stroke::new(1.0_f32, pal().border)).corner_radius(0).inner_margin(Margin::symmetric(10, 5)).show(ui, |ui| {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 10.0;
                         for k in DocKind::ALL {
@@ -315,7 +315,7 @@ fn canvas(ctx: &egui::Context, st: &mut DocsState, acts: &mut Vec<Act>) {
                             .on_hover_text("Solid: declared dependency (front matter, \"Depends on:\" lines)\nDashed: folder order (requirements → design → tasks)\nDotted: link in the text\nArrows point from a dependency to what builds on it.");
                     });
                 });
-                if ui.add(egui::Button::new(RichText::new(format!("{}  Fit", icon::CORNERS_OUT)).size(12.0)).corner_radius(8)).on_hover_text("Show the whole graph").clicked() {
+                if ui.add(egui::Button::new(RichText::new(format!("{}  Fit", icon::CORNERS_OUT)).size(12.0)).corner_radius(0)).on_hover_text("Show the whole graph").clicked() {
                     st.fit = true;
                 }
             });
@@ -328,13 +328,13 @@ fn draw_node(p: &egui::Painter, st: &DocsState, i: usize, r: Rect, hovered: bool
     let a = if faded { 0.3 } else { 1.0 };
     let selected = st.selected == Some(i);
     let color = kind_color(d.kind);
-    p.rect_filled(r.translate(vec2(0.0, 2.0)), CornerRadius::same(9), pal().node_shadow.gamma_multiply(a));
+    p.rect_filled(r.translate(vec2(0.0, 2.0)), CornerRadius::ZERO, pal().node_shadow.gamma_multiply(a));
     let stroke = if selected {
         Stroke::new(2.0_f32, pal().accent)
     } else {
         Stroke::new(1.0_f32, if hovered { pal().border_strong } else { pal().border }.gamma_multiply(a))
     };
-    p.rect(r, CornerRadius::same(9), pal().bg.gamma_multiply(a.max(0.85)), stroke, StrokeKind::Inside);
+    p.rect(r, CornerRadius::ZERO, pal().bg.gamma_multiply(a.max(0.85)), stroke, StrokeKind::Inside);
     let strip = Rect::from_min_size(r.left_top() + vec2(0.0, 10.0), vec2(3.0, r.height() - 20.0));
     p.rect_filled(strip, CornerRadius::same(2), color.gamma_multiply(a));
     p.text(pos2(r.left() + 18.0, r.top() + 20.0), Align2::CENTER_CENTER, kind_icon(d.kind), FontId::proportional(15.0), color.gamma_multiply(a));
@@ -423,11 +423,11 @@ fn reader(ctx: &egui::Context, st: &mut DocsState, i: usize, repo: &Path, acts: 
                         if icon_button(ui, icon::X, false).on_hover_text("Close").clicked() {
                             acts.push(Act::CloseDoc);
                         }
-                        if ui.add(egui::Button::new(RichText::new(format!("{}  Open", icon::ARROW_SQUARE_OUT)).size(12.0)).corner_radius(6)).on_hover_text("Open in the default app").clicked() {
+                        if ui.add(egui::Button::new(RichText::new(format!("{}  Open", icon::ARROW_SQUARE_OUT)).size(12.0)).corner_radius(0)).on_hover_text("Open in the default app").clicked() {
                             acts.push(Act::OpenFile(repo.join(&d.path)));
                         }
-                        let ask = egui::Button::new(RichText::new(format!("{}  Ask Claude", icon::CHAT_CIRCLE_TEXT)).size(12.0)).corner_radius(6);
-                        if ui.add(ask).on_hover_text("Start a chat message about this file").clicked() {
+                        let ask = egui::Button::new(RichText::new(format!("{}  Ask Claude", icon::CHAT_CIRCLE_TEXT)).size(12.0)).corner_radius(0);
+                        if ui.add(ask).on_hover_text("Type a question about this file into Claude Code").clicked() {
                             acts.push(Act::Prefill(format!("About {} ({}): ", d.title, d.path)));
                         }
                     });
@@ -443,7 +443,7 @@ fn reader(ctx: &egui::Context, st: &mut DocsState, i: usize, repo: &Path, acts: 
                         for (j, kind) in items {
                             let o = &graph.docs[j];
                             let text = RichText::new(format!("{} {}", kind_icon(o.kind), o.title)).size(12.0).color(kind_color(o.kind));
-                            let chip = egui::Button::new(text).fill(mix(kind_color(o.kind), pal().bg, 0.92)).stroke(Stroke::NONE).corner_radius(10);
+                            let chip = egui::Button::new(text).fill(mix(kind_color(o.kind), pal().bg, 0.92)).stroke(Stroke::NONE).corner_radius(0);
                             if ui.add(chip).on_hover_text(format!("{}\n{}", o.path, relation(kind))).clicked() {
                                 acts.push(Act::SelectDoc(j, true));
                             }

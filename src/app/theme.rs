@@ -1,4 +1,4 @@
-//! Design tokens (light and dark, macOS-like), fonts and the egui style.
+//! Design tokens (light and dark; paper, ink and one orange accent, like a printed cheat sheet), fonts and the egui style.
 
 use super::*;
 
@@ -63,113 +63,113 @@ pub(super) struct Palette {
 }
 
 const LIGHT: Palette = Palette {
-    bg: hex(0xFFFFFF),
-    sidebar: hex(0xF0F0F2),
-    sidebar_hover: hex(0xE5E5E8),
-    surface: hex(0xF2F2F4),
-    surface_hi: hex(0xE6E6E9),
-    border: hex(0xE5E5E7),
-    border_strong: hex(0xD4D4D8),
-    text: hex(0x1D1D1F),
-    muted: hex(0x6E6E73),
-    faint: hex(0x8E8E93),
-    accent: hex(0x3478F6),
+    bg: hex(0xF2EEE6),
+    sidebar: hex(0xEBE6DC),
+    sidebar_hover: hex(0xE2DCCF),
+    surface: hex(0xE7E1D5),
+    surface_hi: hex(0xDCD5C6),
+    border: hex(0xCFC7B7),
+    border_strong: hex(0x161616),
+    text: hex(0x161616),
+    muted: hex(0x5C5852),
+    faint: hex(0x8A847A),
+    accent: hex(0xF0561D),
     on_accent: hex(0xFFFFFF),
-    green: hex(0x2DA44E),
-    red: hex(0xCF222E),
-    amber: hex(0xBF8700),
-    orange: hex(0xF08A24),
-    row_sel: hex(0xE8E8EB),
-    row_hover: hex(0xF6F6F8),
-    file_sel: hex(0xDBE9FD),
-    code_bg: hex(0xF6F8FA),
-    gutter_bg: hex(0xFAFAFA),
-    add_bg: hex(0xE6F4EA),
-    add_gutter: hex(0xD3ECDA),
-    del_bg: hex(0xFDECEC),
-    del_gutter: hex(0xF8D7D7),
-    hunk_bg: hex(0xEEF4FE),
-    sidebar_sel: hex(0xDCDCE0),
-    tabbar: hex(0xF7F7F8),
-    canvas: hex(0xFAFAFB),
-    node_shadow: hex(0xE6E6EA),
-    edge_depends: hex(0x8E8E96),
-    edge_implied: hex(0xA6A6B0),
-    edge_link: hex(0xBDBDC6),
-    err_bg: hex(0xFFF1F1),
-    err_border: hex(0xF5C2C2),
-    toast_bg: hex(0x1D1D1F),
-    toast_fg: hex(0xF5F5F7),
-    merged_bg: hex(0xDCF5E3),
-    merged_fg: hex(0x1F7A3A),
-    tag_bg: hex(0xFBF7F2),
-    tag_border: hex(0xE4D3BF),
-    tag_fg: hex(0x7A5230),
-    icon: hex(0x3A3A3C),
-    icon_soft: hex(0x5A5A5E),
-    hash_pill: hex(0xE3EEFD),
-    checker_a: hex(0xFFFFFF),
-    checker_b: hex(0xECECEF),
-    spec: hex(0x8250DF),
-    doc: hex(0x0A7EA4),
-    task: hex(0xD4760A),
-    purple: hex(0x8E5CE0),
-    selection: hex(0xCFE2FD),
+    green: hex(0x2F7D3B),
+    red: hex(0xC4321C),
+    amber: hex(0xB07A12),
+    orange: hex(0xF0561D),
+    row_sel: hex(0xE3DCCD),
+    row_hover: hex(0xEAE4D8),
+    file_sel: hex(0xF7D5C4),
+    code_bg: hex(0xE7E1D5),
+    gutter_bg: hex(0xECE7DD),
+    add_bg: hex(0xDDE9D3),
+    add_gutter: hex(0xCBDFBE),
+    del_bg: hex(0xF5DCD2),
+    del_gutter: hex(0xEEC6B7),
+    hunk_bg: hex(0xE3DCCD),
+    sidebar_sel: hex(0xDCD5C6),
+    tabbar: hex(0xEBE6DC),
+    canvas: hex(0xF2EEE6),
+    node_shadow: hex(0xDCD5C6),
+    edge_depends: hex(0x3A3733),
+    edge_implied: hex(0x8A847A),
+    edge_link: hex(0xB5AD9F),
+    err_bg: hex(0xF7DED3),
+    err_border: hex(0xF0561D),
+    toast_bg: hex(0x161616),
+    toast_fg: hex(0xF2EEE6),
+    merged_bg: hex(0xDDE9D3),
+    merged_fg: hex(0x2F7D3B),
+    tag_bg: hex(0xF2EEE6),
+    tag_border: hex(0x5C5852),
+    tag_fg: hex(0x161616),
+    icon: hex(0x161616),
+    icon_soft: hex(0x5C5852),
+    hash_pill: hex(0xE3DCCD),
+    checker_a: hex(0xF2EEE6),
+    checker_b: hex(0xE2DCCF),
+    spec: hex(0x7B4FC4),
+    doc: hex(0x1F6E8C),
+    task: hex(0xF0561D),
+    purple: hex(0x7B4FC4),
+    selection: hex(0xF7C9B3),
 };
 
 const DARK: Palette = Palette {
-    bg: hex(0x1E1E20),
-    sidebar: hex(0x252528),
-    sidebar_hover: hex(0x303034),
-    surface: hex(0x2C2C2F),
-    surface_hi: hex(0x3A3A3E),
-    border: hex(0x38383C),
-    border_strong: hex(0x4A4A50),
-    text: hex(0xECECEE),
-    muted: hex(0xA1A1A6),
-    faint: hex(0x7E7E85),
-    accent: hex(0x4C8DF8),
-    on_accent: hex(0xFFFFFF),
-    green: hex(0x3FB950),
-    red: hex(0xF85149),
-    amber: hex(0xD29922),
-    orange: hex(0xF0883E),
-    row_sel: hex(0x34343A),
-    row_hover: hex(0x28282C),
-    file_sel: hex(0x1F3A5F),
-    code_bg: hex(0x1A1A1C),
-    gutter_bg: hex(0x202023),
-    add_bg: hex(0x1B3324),
-    add_gutter: hex(0x214A2E),
-    del_bg: hex(0x3D1E20),
-    del_gutter: hex(0x5A2427),
-    hunk_bg: hex(0x1C2A40),
-    sidebar_sel: hex(0x3A3A3F),
-    tabbar: hex(0x222225),
-    canvas: hex(0x19191B),
-    node_shadow: hex(0x111113),
-    edge_depends: hex(0x8A8A92),
-    edge_implied: hex(0x6E6E76),
-    edge_link: hex(0x55555C),
-    err_bg: hex(0x3A1D1F),
-    err_border: hex(0x6B2A2E),
-    toast_bg: hex(0xECECEE),
-    toast_fg: hex(0x1D1D1F),
-    merged_bg: hex(0x1E3A27),
-    merged_fg: hex(0x6FDD8B),
-    tag_bg: hex(0x33291F),
-    tag_border: hex(0x5E4A33),
-    tag_fg: hex(0xE3B98A),
-    icon: hex(0xD8D8DC),
-    icon_soft: hex(0xB0B0B5),
-    hash_pill: hex(0x1F3A5F),
-    checker_a: hex(0x3A3A3E),
-    checker_b: hex(0x2E2E32),
-    spec: hex(0xA77BF3),
-    doc: hex(0x3BB4D8),
-    task: hex(0xF0A040),
-    purple: hex(0xA98AF0),
-    selection: hex(0x264F78),
+    bg: hex(0x161616),
+    sidebar: hex(0x1C1C1B),
+    sidebar_hover: hex(0x262624),
+    surface: hex(0x232321),
+    surface_hi: hex(0x2E2E2B),
+    border: hex(0x34332F),
+    border_strong: hex(0xE9E4DA),
+    text: hex(0xF2EEE6),
+    muted: hex(0xB3ADA2),
+    faint: hex(0x857F75),
+    accent: hex(0xFF6A2B),
+    on_accent: hex(0x161616),
+    green: hex(0x7FBF6A),
+    red: hex(0xFF6A55),
+    amber: hex(0xE0AE45),
+    orange: hex(0xFF6A2B),
+    row_sel: hex(0x2E2D2A),
+    row_hover: hex(0x222220),
+    file_sel: hex(0x4A2617),
+    code_bg: hex(0x1F1F1D),
+    gutter_bg: hex(0x1B1B1A),
+    add_bg: hex(0x1F2E1C),
+    add_gutter: hex(0x2A4226),
+    del_bg: hex(0x3A1E16),
+    del_gutter: hex(0x55291C),
+    hunk_bg: hex(0x262522),
+    sidebar_sel: hex(0x2E2D2A),
+    tabbar: hex(0x1C1C1B),
+    canvas: hex(0x141414),
+    node_shadow: hex(0x0C0C0C),
+    edge_depends: hex(0xC9C3B8),
+    edge_implied: hex(0x857F75),
+    edge_link: hex(0x55524C),
+    err_bg: hex(0x3A1E16),
+    err_border: hex(0xFF6A2B),
+    toast_bg: hex(0xF2EEE6),
+    toast_fg: hex(0x161616),
+    merged_bg: hex(0x1F2E1C),
+    merged_fg: hex(0x7FBF6A),
+    tag_bg: hex(0x161616),
+    tag_border: hex(0xB3ADA2),
+    tag_fg: hex(0xF2EEE6),
+    icon: hex(0xF2EEE6),
+    icon_soft: hex(0xB3ADA2),
+    hash_pill: hex(0x2E2D2A),
+    checker_a: hex(0x232321),
+    checker_b: hex(0x1B1B1A),
+    spec: hex(0xB08CF0),
+    doc: hex(0x5DB7D6),
+    task: hex(0xFF6A2B),
+    purple: hex(0xB08CF0),
+    selection: hex(0x6B3018),
 };
 
 static IS_DARK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -190,9 +190,9 @@ pub(super) fn set_dark(ctx: &egui::Context, dark: bool) {
 }
 
 pub(super) const LANES: [Color32; 8] = [
+    hex(0xF0561D),
     hex(0x3478F6),
     hex(0x34A853),
-    hex(0xF08A24),
     hex(0x8E5CE0),
     hex(0xE0457B),
     hex(0x14A3B8),
@@ -229,6 +229,11 @@ pub(super) fn bold_family() -> FontFamily {
     FontFamily::Name("bold".into())
 }
 
+/// Editorial serif for headings.
+pub(super) fn serif_family() -> FontFamily {
+    FontFamily::Name("serif".into())
+}
+
 pub(super) fn bold(t: impl Into<String>) -> RichText {
     RichText::new(t).family(bold_family())
 }
@@ -237,7 +242,7 @@ pub(super) fn bold_font(size: f32) -> FontId {
     FontId::new(size, bold_family())
 }
 
-/// System fonts on macOS (SF Pro / SF Mono, Helvetica Neue Medium for bold), egui defaults elsewhere.
+/// System fonts on macOS (SF Pro / SF Mono, Helvetica Neue Medium for bold, New York for headings), egui defaults elsewhere.
 pub(super) fn setup_fonts(ctx: &egui::Context) {
     let mut fonts = egui::FontDefinitions::default();
     egui_phosphor::add_to_fonts(&mut fonts, egui_phosphor::Variant::Regular);
@@ -285,6 +290,15 @@ pub(super) fn setup_fonts(ctx: &egui::Context) {
     let regular = fonts.families[&FontFamily::Proportional].clone();
     fonts.families.insert(bold_family(), regular);
     add(&mut fonts, "bold", &bold, bold_family());
+    let serif = [
+        ("/System/Library/Fonts/NewYork.ttf", 0),
+        ("C:\\Windows\\Fonts\\georgia.ttf", 0),
+        ("/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf", 0),
+        ("/usr/share/fonts/TTF/DejaVuSerif.ttf", 0),
+    ];
+    let regular = fonts.families[&FontFamily::Proportional].clone();
+    fonts.families.insert(serif_family(), regular);
+    add(&mut fonts, "serif", &serif, serif_family());
     // Icons also in monospace, for buttons that mix them with code text.
     fonts.families.entry(FontFamily::Monospace).or_default().push("phosphor".into());
     ctx.set_fonts(fonts);
@@ -302,11 +316,12 @@ pub(super) fn setup_style(ctx: &egui::Context) {
     v.hyperlink_color = pal().accent;
     v.selection.bg_fill = pal().selection;
     v.selection.stroke = Stroke::new(1.0_f32, pal().accent);
-    v.window_stroke = Stroke::new(1.0_f32, pal().border);
-    v.window_corner_radius = CornerRadius::same(10);
-    v.menu_corner_radius = CornerRadius::same(8);
-    v.window_shadow = egui::Shadow { offset: [0, 6], blur: 24, spread: 0, color: Color32::from_black_alpha(28) };
-    v.popup_shadow = egui::Shadow { offset: [0, 4], blur: 16, spread: 0, color: Color32::from_black_alpha(24) };
+    v.window_stroke = Stroke::new(1.5_f32, pal().border_strong);
+    v.window_corner_radius = CornerRadius::ZERO;
+    v.menu_corner_radius = CornerRadius::ZERO;
+    // Flat print look: a hard offset block instead of a soft blur.
+    v.window_shadow = egui::Shadow { offset: [4, 4], blur: 0, spread: 0, color: pal().border_strong };
+    v.popup_shadow = egui::Shadow { offset: [3, 3], blur: 0, spread: 0, color: pal().border_strong };
     v.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, pal().border);
     v.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, pal().text);
     v.widgets.inactive.bg_fill = pal().surface;
@@ -315,14 +330,14 @@ pub(super) fn setup_style(ctx: &egui::Context) {
     v.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, pal().text);
     v.widgets.hovered.bg_fill = pal().surface_hi;
     v.widgets.hovered.weak_bg_fill = pal().surface_hi;
-    v.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, pal().faint);
+    v.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, pal().accent);
     v.widgets.hovered.fg_stroke = Stroke::new(1.0_f32, pal().text);
     v.widgets.active.bg_fill = pal().border_strong;
     v.widgets.active.weak_bg_fill = pal().border_strong;
     v.widgets.active.fg_stroke = Stroke::new(1.0_f32, pal().text);
     v.widgets.open.weak_bg_fill = pal().surface_hi;
     for w in [&mut v.widgets.inactive, &mut v.widgets.hovered, &mut v.widgets.active, &mut v.widgets.open] {
-        w.corner_radius = CornerRadius::same(6);
+        w.corner_radius = CornerRadius::ZERO;
         w.expansion = 0.0;
     }
     ctx.set_visuals(v);
@@ -333,10 +348,10 @@ pub(super) fn setup_style(ctx: &egui::Context) {
         s.spacing.menu_margin = Margin::same(6);
         s.interaction.selectable_labels = true;
         s.text_styles = [
-            (TextStyle::Small, FontId::proportional(11.0)),
+            (TextStyle::Small, FontId::monospace(10.5)),
             (TextStyle::Body, FontId::proportional(13.5)),
             (TextStyle::Button, FontId::proportional(13.0)),
-            (TextStyle::Heading, FontId::new(17.0, bold_family())),
+            (TextStyle::Heading, FontId::new(20.0, serif_family())),
             (TextStyle::Monospace, FontId::monospace(12.5)),
         ]
         .into();

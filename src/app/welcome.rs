@@ -96,7 +96,7 @@ impl App {
                     ui.add_space(24.0);
 
                     let width = 460.0_f32.min(ui.available_width() - 32.0);
-                    egui::Frame::new().fill(pal().bg).stroke(Stroke::new(1.0_f32, pal().border)).corner_radius(12).inner_margin(Margin::symmetric(18, 14)).show(ui, |ui| {
+                    egui::Frame::new().fill(pal().bg).stroke(Stroke::new(1.0_f32, pal().border)).corner_radius(0).inner_margin(Margin::symmetric(18, 14)).show(ui, |ui| {
                         ui.set_width(width);
                         ui.with_layout(Layout::top_down(Align::Min), |ui| {
                             list_title(ui, "GET SET UP");
@@ -112,7 +112,7 @@ impl App {
                                 None => (None, "Checking…".to_string()),
                                 Some(Ok(Some(who))) => (Some(true), format!("Signed in as {who}")),
                                 Some(Ok(None)) => (Some(false), "Installed, not signed in".to_string()),
-                                Some(Err(_)) => (Some(false), "Not installed. Needed for the chat.".to_string()),
+                                Some(Err(_)) => (Some(false), "Not installed. Needed for the Claude button.".to_string()),
                             };
                             let mut recheck = false;
                             check_row(ui, ok, "Claude Code", &detail, |ui| match &w.auth {
